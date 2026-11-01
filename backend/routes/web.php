@@ -19,6 +19,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
 
         Route::get('/garages', [Admin\GarageController::class, 'index'])->name('garages');
         Route::get('/garages/{garage}', [Admin\GarageController::class, 'show'])->name('garages.show');
+        Route::get('/garages/{garage}/accounts', [Admin\GarageController::class, 'accounts'])->name('garages.accounts');
         Route::put('/garages/{garage}', [Admin\GarageController::class, 'update'])->name('garages.update');
         Route::post('/garages/{garage}/block', [Admin\GarageController::class, 'block'])->name('garages.block');
         Route::post('/garages/{garage}/unblock', [Admin\GarageController::class, 'unblock'])->name('garages.unblock');

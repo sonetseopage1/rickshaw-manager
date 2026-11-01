@@ -4,6 +4,8 @@
 <p><a href="{{ route('admin.garages') }}">← Garages</a></p>
 <h1>{{ $garage->name }} <span class="badge b-{{ $garage->status() }}">{{ $garage->status() }}</span></h1>
 
+<p><a class="btn" href="{{ route('admin.garages.accounts', $garage) }}">View full accounts — rickshaw-wise deposits, expenses, dues, owners, garage costs →</a></p>
+
 <div class="grid stats">
   <div class="stat"><b>{{ $usage['rickshaws'] }}</b><span>Rickshaws</span></div>
   <div class="stat"><b>{{ $usage['drivers'] }}</b><span>Drivers</span></div>

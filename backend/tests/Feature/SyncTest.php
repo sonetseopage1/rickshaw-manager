@@ -343,6 +343,15 @@ class SyncTest extends TestCase
         $garage = Garage::first();
         $this->get("/admin/garages/{$garage->id}")->assertOk();
 
+        $now = now()->toDateString();
+        $row = ['garage_id' => $garage->id, 'updated_at' => 1, 'deleted' => 0];
+        \DB::table('owners')->insert($row + ['id' => 'o1', 'name' => 'Owner Acc']);
+        \DB::table('rickshaws')->insert($row + ['id' => 'r1', 'number' => 'ACC-77', 'owner_id' => 'o1']);
+        \DB::table('entries')->insert($row + ['id' => 'e1', 'rickshaw_id' => 'r1', 'owner_id' => 'o1', 'entry_date' => $now, 'deposit' => 500, 'garage_charge' => 100, 'expense' => 50, 'due' => 20]);
+        \DB::table('garage_expenses')->insert($row + ['id' => 'g1', 'category' => 'rent', 'amount' => 30, 'expense_date' => $now]);
+        $this->get("/admin/garages/{$garage->id}/accounts")->assertOk()
+            ->assertSee('ACC-77')->assertSee('Owner Acc')->assertSee('৳500')->assertSee('৳330')->assertSee('৳70');
+
         $plan = \App\Models\Plan::first();
         $this->post("/admin/garages/{$garage->id}/payment", ['plan_id' => $plan->id, 'months' => 2, 'amount' => 600, 'method' => 'bkash'])->assertSessionHasNoErrors();
         $garage->refresh();
