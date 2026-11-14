@@ -21,12 +21,26 @@
   };
 
   RM.installers.push(function (app) {
+    // Preset chips plus always-visible start/end dates; picking a date switches to a custom range.
     app.component('period-bar', {
       props: { period: String, from: String, to: String, keys: Array },
       emits: ['update:period', 'update:from', 'update:to'],
-      template: '<div><div class="seg-scroll"><button v-for="k in keys" :key="k" class="seg" :class="{on: period === k}" @click="$emit(\'update:period\', k)">{{ $t(\'period.\' + k) }}</button></div>' +
-        '<div v-if="period === \'custom\'" class="row2 custom-range"><fld :label="$t(\'period.from\')"><input type="date" :value="from" @change="$emit(\'update:from\', $event.target.value)"></fld>' +
-        '<fld :label="$t(\'period.to\')"><input type="date" :value="to" :min="from" @change="$emit(\'update:to\', $event.target.value)"></fld></div></div>',
+      computed: { range: function () { return RM.periodRange(this.period, this.from, this.to); } },
+      methods: {
+        pick: function (k) {
+          if (k === 'custom') { this.$emit('update:from', this.range[0]); this.$emit('update:to', this.range[1]); }
+          this.$emit('update:period', k);
+        },
+        setDate: function (which, v) {
+          if (!v) return;
+          var from = which === 'from' ? v : this.range[0], to = which === 'to' ? v : this.range[1];
+          if (from > to) { if (which === 'from') to = from; else from = to; }
+          this.$emit('update:from', from); this.$emit('update:to', to); this.$emit('update:period', 'custom');
+        },
+      },
+      template: '<div><div class="seg-scroll"><button v-for="k in keys" :key="k" class="seg" :class="{on: period === k}" @click="pick(k)">{{ $t(\'period.\' + k) }}</button></div>' +
+        '<div class="row2 custom-range"><fld :label="$t(\'period.from\')"><input type="date" :value="range[0]" :max="range[1]" @change="setDate(\'from\', $event.target.value)"></fld>' +
+        '<fld :label="$t(\'period.to\')"><input type="date" :value="range[1]" :min="range[0]" @change="setDate(\'to\', $event.target.value)"></fld></div></div>',
     });
 
     app.component('page-entries', {
@@ -68,7 +82,7 @@
         addDate: function () { return this.range[1] > U.today() ? U.today() : this.range[1]; },
       },
       template: '<div class="page">' +
-        '<period-bar v-model:period="f.period" v-model:from="f.from" v-model:to="f.to" :keys="[\'today\', \'yesterday\', \'week\', \'month\', \'custom\']"/>' +
+        '<period-bar v-model:period="f.period" v-model:from="f.from" v-model:to="f.to" :keys="[\'today\', \'yesterday\', \'week\', \'month\', \'lastmonth\', \'custom\']"/>' +
         '<div class="toolbar"><button class="pill-btn" @click="showFilters = !showFilters"><ic name="search" :size="15"/> {{ $t(\'entries.filter\') }}<b v-if="activeFilters"> · {{ $n(activeFilters) }}</b></button>' +
         '<button v-if="activeFilters" class="link-btn" @click="clear">{{ $t(\'entries.clear\') }}</button></div>' +
         '<div v-if="showFilters" class="card filters"><div class="row2">' +
