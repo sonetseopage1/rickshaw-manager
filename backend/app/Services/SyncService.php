@@ -267,7 +267,7 @@ class SyncService
      * An invoice from a rickshaw owner (a date range, one rickshaw or all) that the garage pays.
      *  1. The OWNER creates it. The amount is the net of the listed day entries; it can be changed or deleted until it is paid.
      *  2. The GARAGE (admin/manager) marks it paid. Until the owner confirms, the payment can be withdrawn.
-     *  3. The OWNER confirms the money arrived. From then on it is final, and the listed entries get their tick.
+     *  3. The OWNER confirms the money arrived (also when the garage never marked it paid). From then on it is final, and the listed entries get their tick.
      * The garage never creates or confirms invoices. An admin's own owner row (is_self) has no second party:
      * it is paid and confirmed at once and stays editable.
      * Returns the data to store, or null when refused.
@@ -347,8 +347,14 @@ class SyncService
             }
         }
 
-        // the receipt: the real owner, only after the garage has paid
-        if ($role === 'owner' && $old->paid && ! $old->confirmed && (int) $data['confirmed']) {
+        // the receipt: the real owner says the money arrived. This works even if the garage never marked it paid
+        // (cash handed over, or sent without pressing the button): then the owner's confirmation counts as the payment.
+        if ($role === 'owner' && ! $old->confirmed && (int) $data['confirmed']) {
+            if (! $old->paid) {
+                $out['paid'] = 1;
+                $out['paid_by'] = null;
+                $out['paid_date'] = $data['paid_date'] ?: $today;
+            }
             $out['confirmed'] = 1;
             $out['ack_name'] = $user->name;
         }

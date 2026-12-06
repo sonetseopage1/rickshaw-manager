@@ -49,7 +49,8 @@
         },
         canPay: function () { return !!this.item && garageSide() && this.state === 'invoice' && !isSelf(this.item.owner_id); },
         canUnpay: function () { return !!this.item && garageSide() && this.state === 'paid'; },
-        canConfirm: function () { return !!this.item && ownerSide() && RM.can('settlements', 'update') && this.state === 'paid'; },
+        /** The owner may confirm as soon as the money is in hand, even if the garage has not marked it paid. */
+        canConfirm: function () { return !!this.item && ownerSide() && RM.can('settlements', 'update') && !isSelf(this.item.owner_id) && (this.state === 'paid' || this.state === 'invoice'); },
         canDelete: function () {
           var s = this.item;
           if (!s || (s.confirmed && !isSelf(s.owner_id))) return false;
@@ -148,7 +149,7 @@
           var self = this, s = this.item;
           RM.confirm(this.$t('settle.confirmAsk', { a: this.$m(s.amount) }), { ok: this.$t('settle.gotMoney') }).then(function (ok) {
             if (!ok) return;
-            D.save('settlements', { id: s.id, confirmed: true, ack_name: user().name });
+            D.save('settlements', { id: s.id, confirmed: true, ack_name: user().name, paid: true, paid_date: s.paid_date || U.today() });
             RM.toast(self.$t('common.saved'), 'ok');
             self.$emit('close');
           });
@@ -186,7 +187,7 @@
         '<div class="di-row"><span>{{ $t(\'pdf.period\') }}</span><b>{{ $d(item.from_date, \'short\') }} – {{ $d(item.to_date, \'short\') }}</b></div>' +
         '<div class="di-row"><span>{{ $t(\'settle.rickshaw\') }}</span><b>{{ item.rickshaw_id ? rn(item.rickshaw_id) : $t(\'settle.allRickshaws\') }}</b></div>' +
         '<div class="inv-total"><span class="muted">{{ $t(\'settle.invoiceAmount\') }}<small> · {{ $n((item.entry_ids || []).length) }} {{ $t(\'settle.beforeCount\') }}</small></span><b>{{ $m(item.amount) }}</b></div>' +
-        '<div v-if="item.paid" class="di-row"><span>{{ $t(\'settle.paidOn\') }}</span><b>{{ $d(item.paid_date) }}<template v-if="item.paid_by"> · {{ item.paid_by }}</template></b></div>' +
+        '<div v-if="item.paid" class="di-row"><span>{{ $t(\'settle.paidOn\') }}</span><b>{{ $d(item.paid_date) }} · {{ item.paid_by || $t(\'settle.paidByOwner\') }}</b></div>' +
         '<div v-if="item.pay_note" class="ev-note"><small class="muted">{{ $t(\'settle.payNote\') }}</small><p>{{ item.pay_note }}</p></div>' +
         '<div v-if="item.note" class="ev-note"><small class="muted">{{ $t(\'entry.note\') }}</small><p>{{ item.note }}</p></div>' +
         '</template>' +
@@ -289,14 +290,14 @@
         quick: function (s) {
           var st = stateOf(s);
           if (st === 'invoice' && garageSide() && !isSelf(s.owner_id)) return 'pay';
-          if (st === 'paid' && ownerSide() && RM.can('settlements', 'update')) return 'confirm';
+          if ((st === 'paid' || st === 'invoice') && ownerSide() && RM.can('settlements', 'update') && !isSelf(s.owner_id)) return 'confirm';
           return '';
         },
         confirmNow: function (s) {
           var self = this;
           RM.confirm(this.$t('settle.confirmAsk', { a: this.$m(s.amount) }), { ok: this.$t('settle.gotMoney') }).then(function (ok) {
             if (!ok) return;
-            D.save('settlements', { id: s.id, confirmed: true, ack_name: user().name });
+            D.save('settlements', { id: s.id, confirmed: true, ack_name: user().name, paid: true, paid_date: s.paid_date || U.today() });
             RM.toast(self.$t('common.saved'), 'ok');
           });
         },
@@ -357,7 +358,7 @@
         '<div v-for="s in payments" :key="s.id" class="row-card" @click="sheet = { item: s }">' +
         '<div class="rc-main"><b v-if="staff">{{ on(s.owner_id) }}</b><b v-else>{{ rangeText(s) }}</b>' +
         '<span v-if="staff" class="muted">{{ rangeText(s) }}</span>' +
-        '<small v-if="s.paid" class="muted">{{ $t(\'settle.paidOn\') }} {{ $d(s.paid_date) }}<template v-if="s.paid_by"> · {{ s.paid_by }}</template></small>' +
+        '<small v-if="s.paid" class="muted">{{ $t(\'settle.paidOn\') }} {{ $d(s.paid_date) }} · {{ s.paid_by || $t(\'settle.paidByOwner\') }}</small>' +
         '<button v-if="quick(s) === \'confirm\'" class="pill-btn ack-btn" @click.stop="confirmNow(s)"><ic name="check" :size="14"/> {{ $t(\'settle.gotMoney\') }}</button>' +
         '<button v-else-if="quick(s) === \'pay\'" class="pill-btn ack-btn" @click.stop="sheet = { item: s }"><ic name="wallet" :size="14"/> {{ $t(\'settle.payNow\') }}</button></div>' +
         '<div class="rc-side"><b class="c-dep">{{ $m(s.amount) }}</b>' +

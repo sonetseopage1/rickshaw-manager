@@ -262,9 +262,7 @@ class SyncTest extends TestCase
         $this->assertSame(0, (int) $row($S['id'])->paid);
         $this->assertSame(0, (int) $row($S['id'])->confirmed);
 
-        // the owner cannot confirm before being paid; the garage cannot change the invoice, only pay it
-        $push($owner, [array_merge($S, ['confirmed' => true, 'updated_at' => $now + 150])])->assertOk();
-        $this->assertSame(0, (int) $row($S['id'])->confirmed);
+        // the garage cannot change the invoice, only pay it
         $push($mgr, [array_merge($S, ['amount' => 1, 'updated_at' => $now + 160])])->assertOk();
         $this->assertEquals(750, $row($S['id'])->amount);
         // invoiced entries are frozen
@@ -309,6 +307,18 @@ class SyncTest extends TestCase
         $push($owner, [array_merge($S2, ['deleted' => true, 'updated_at' => $now + 530])])->assertOk();
         $this->assertSame(1, (int) $row($S2['id'])->deleted);
 
+        // money handed over without the garage pressing "paid": the owner can still confirm it
+        $e3 = $E($rA, $oA, '2026-10-06', 350);
+        $this->postJson('/api/sync', ['changes' => ['entries' => [$e3]]], $this->h($admin))->assertOk();
+        $S3 = array_merge($S, ['id' => $id(), 'updated_at' => $now + 540, 'from_date' => '2026-10-06', 'to_date' => '2026-10-06', 'amount' => 250, 'entry_ids' => [$e3['id']]]);
+        $push($owner, [$S3])->assertOk();
+        $push($owner, [array_merge($S3, ['confirmed' => true, 'updated_at' => $now + 550])])->assertOk();
+        $this->assertSame(1, (int) $row($S3['id'])->confirmed);
+        $this->assertSame(1, (int) $row($S3['id'])->paid);
+        $this->assertNull($row($S3['id'])->paid_by);
+        $push($mgr, [array_merge($S3, ['paid' => false, 'updated_at' => $now + 560])])->assertOk();
+        $this->assertSame(1, (int) $row($S3['id'])->paid);
+
         // an admin who is also an owner invoices themselves: paid and confirmed at once, entries stay editable
         $self = ['id' => $id(), 'updated_at' => $now + 600, 'owner_id' => $me['id'], 'from_date' => '2026-10-01', 'to_date' => '2026-10-07', 'amount' => 400, 'by' => 'owner', 'entry_ids' => [$eM['id']]];
         $push($admin, [$self])->assertOk();
@@ -318,8 +328,8 @@ class SyncTest extends TestCase
         $this->assertEquals(450, \DB::table('entries')->where('id', $eM['id'])->value('deposit'));
 
         // visibility: owners see only their own invoices, the partner sees all and changes nothing
-        $this->assertCount(2, $this->postJson('/api/sync', ['cursor' => 0], $this->h($owner))->json('changes.settlements'));
-        $this->assertCount(3, $this->postJson('/api/sync', ['cursor' => 0], $this->h($partner))->json('changes.settlements'));
+        $this->assertCount(3, $this->postJson('/api/sync', ['cursor' => 0], $this->h($owner))->json('changes.settlements'));
+        $this->assertCount(4, $this->postJson('/api/sync', ['cursor' => 0], $this->h($partner))->json('changes.settlements'));
         $this->postJson('/api/sync', ['changes' => ['settlements' => [$S]]], $this->h($partner))->assertStatus(403);
     }
 
