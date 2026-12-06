@@ -15,6 +15,7 @@
         rickshaw: function () { return B.rickshawNumber(this.e.rickshaw_id) || '—'; },
         net: function () { return B.net(this.e); },
         done: function () { return B.num(this.e.deposit) > 0; },
+        paid: function () { return !!B.settleState(this.e); },
       },
       template: '<sheet :title="rickshaw + \' · \' + $d(e.entry_date)" @close="$emit(\'close\')">' +
         '<div class="ev-top"><span class="tag" :class="done ? \'done\' : \'free\'">{{ done ? $t(\'home.s_done\') : $t(\'entryview.notDeposited\') }}</span></div>' +
@@ -30,7 +31,8 @@
         '<div class="pl"><span>{{ $t(\'entry.charge\') }}</span><b class="c-chg">− {{ $m(e.garage_charge || 0) }}</b></div>' +
         '<div v-if="e.expense" class="pl"><span>{{ $t(\'entry.expense\') }}<small v-if="e.expense_type" class="muted"> ({{ $t(\'exp.\' + e.expense_type) }})</small></span><b class="c-exp">− {{ $m(e.expense) }}</b></div>' +
         '<div v-if="e.due" class="pl"><span>{{ $t(\'home.due\') }}</span><b class="c-due">− {{ $m(e.due) }}</b></div>' +
-        '<div class="pl total"><span>{{ $t(\'entry.net\') }}</span><b :class="{neg: net < 0}">{{ $m(net) }}</b></div></div>' +
+        '<div class="pl total"><span>{{ $t(\'entry.net\') }}</span><b :class="{neg: net < 0}">{{ $m(net) }}</b></div>' +
+        '<div v-if="paid" class="pl"><span>{{ $t(\'settle.tabPayments\') }}</span><settle-mark :entry="e"/></div></div>' +
 
         '<div v-if="e.taken_time" class="di-row"><span>{{ $t(\'entryview.out\') }}</span><b>{{ $time(e.taken_time) }}</b></div>' +
         '<div v-if="e.deposit_time" class="di-row"><span>{{ $t(\'entryview.in\') }}</span><b>{{ $time(e.deposit_time) }}</b></div>' +

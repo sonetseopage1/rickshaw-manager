@@ -79,11 +79,37 @@
         dn: function (id) { return B.driverName(id); },
         net: function (e) { return B.net(e); },
         clear: function () { this.f.rickshaw = ''; this.f.driver = ''; this.f.owner = ''; },
+        pdfDoc: function () {
+          var self = this, t = this.$t.bind(this), T = this.totals, f = this.f, r = this.range, L = RM.state.lang;
+          var m = function (v) { return U.money(v, L); };
+          var notes = [];
+          if (f.rickshaw) notes.push(t('entry.rickshaw') + ': ' + this.rn(f.rickshaw));
+          if (f.driver) notes.push(t('entry.driver') + ': ' + this.dn(f.driver));
+          if (f.owner) notes.push(t('entries.owner') + ': ' + (B.ownerName(f.owner) || '—'));
+          var rows = this.rows.slice().sort(function (a, b) { return b.entry_date.localeCompare(a.entry_date) || U.natural(self.rn(a.rickshaw_id), self.rn(b.rickshaw_id)); }).map(function (e) {
+            var st = B.settleState(e);
+            return [U.date(e.entry_date, L, 'short'), self.rn(e.rickshaw_id), self.dn(e.driver_id) || '—', m(e.deposit || 0), m(e.garage_charge || 0),
+              e.expense ? m(e.expense) : '', e.due ? m(e.due) : '', m(self.net(e)), st === 'ok' ? '✓ ' + t('settle.gotShort') : st ? t('settle.waitShort') : ''];
+          });
+          return {
+            title: t('pdf.entries'), file: 'hisab', subtitle: r[0] === r[1] ? U.date(r[0], L, 'long') : U.date(r[0], L) + ' – ' + U.date(r[1], L), notes: notes,
+            summary: [
+              { label: t('entry.deposit'), value: m(T.deposit), color: '#2563eb' }, { label: t('entry.expense'), value: m(T.expense), color: '#dc2626' },
+              { label: t('entry.charge'), value: m(T.charge), color: '#d97706' }, { label: this.$netLabel(), value: m(T.net), color: '#0f766e' },
+            ],
+            tables: [{
+              cols: [{ h: t('pdf.date'), w: 1 }, { h: t('pdf.rickshaw'), w: 1.25 }, { h: t('pdf.driver'), w: 1.8 }, { h: t('entry.deposit'), w: 1.1, align: 'r' }, { h: t('pdf.charge'), w: 1.1, align: 'r' },
+                { h: t('entry.expense'), w: 0.95, align: 'r' }, { h: t('home.due'), w: 0.9, align: 'r' }, { h: t('entry.net'), w: 1.1, align: 'r', bold: true }, { h: t('pdf.status'), w: 0.95 }],
+              rows: rows, foot: [t('pdf.total'), '', U.num(T.count, L) + ' ' + t('pdf.days'), m(T.deposit), m(T.charge), m(T.expense), m(T.due), m(T.net), ''],
+            }],
+          };
+        },
         addDate: function () { return this.range[1] > U.today() ? U.today() : this.range[1]; },
       },
       template: '<div class="page">' +
         '<period-bar v-model:period="f.period" v-model:from="f.from" v-model:to="f.to" :keys="[\'today\', \'yesterday\', \'week\', \'month\', \'lastmonth\', \'custom\']"/>' +
         '<div class="toolbar"><button class="pill-btn" @click="showFilters = !showFilters"><ic name="search" :size="15"/> {{ $t(\'entries.filter\') }}<b v-if="activeFilters"> · {{ $n(activeFilters) }}</b></button>' +
+        '<pdf-btn :build="pdfDoc"/>' +
         '<button v-if="activeFilters" class="link-btn" @click="clear">{{ $t(\'entries.clear\') }}</button></div>' +
         '<div v-if="showFilters" class="card filters"><div class="row2">' +
         '<fld :label="$t(\'entry.rickshaw\')"><select v-model="f.rickshaw"><option value="">{{ $t(\'common.all\') }}</option><option v-for="r in rickshaws" :key="r.id" :value="r.id">{{ r.number }}</option></select></fld>' +
@@ -107,7 +133,7 @@
         '<small v-if="e.expense" class="c-exp">− {{ $m(e.expense) }}<template v-if="e.expense_type"> · {{ $t(\'exp.\' + e.expense_type) }}</template></small>' +
         '<small v-if="e.garage_charge" class="c-chg">− {{ $m(e.garage_charge) }}</small>' +
         '<small v-if="e.due" class="c-due">{{ $t(\'home.due\') }} {{ $m(e.due) }}</small>' +
-        '<small :class="{neg: net(e) < 0}" class="c-net">= {{ $m(net(e)) }}</small></div></div></section>' +
+        '<small :class="{neg: net(e) < 0}" class="c-net">= {{ $m(net(e)) }}</small><settle-mark :entry="e"/></div></div></section>' +
 
         '<button v-if="$can(\'entries\', \'create\')" class="fab" @click="sheet = {}" :aria-label="$t(\'entry.new\')"><ic name="plus" :size="26"/></button>' +
         '<entry-view v-if="viewEntry" :entry="viewEntry" @close="viewEntry = null"/>' +

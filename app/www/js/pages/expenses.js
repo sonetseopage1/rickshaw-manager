@@ -69,6 +69,16 @@
       methods: {
         shift: function (n) { this.month = U.addMonths(this.month, n); },
         open: function (x) { this.form = x || {}; },
+        pdfDoc: function () {
+          var t = this.$t.bind(this), L = RM.state.lang, m = function (v) { return U.money(v, L); }, inc = this.garageIncome;
+          return {
+            title: t('pdf.costs'), file: 'garage_khoroch', subtitle: U.date(this.month, L, 'month'),
+            summary: [{ label: t('exp.monthTotal'), value: m(this.total), color: '#dc2626' }, { label: t('exp.garageIncome'), value: m(inc), color: '#d97706' },
+              { label: t('exp.garageProfit'), value: m(inc - this.total), color: '#0f766e' }],
+            tables: [{ cols: [{ h: t('pdf.date'), w: 1.1 }, { h: t('pdf.category'), w: 1.4, bold: true }, { h: t('pdf.note'), w: 2.2 }, { h: t('exp.amount'), w: 1.1, align: 'r' }],
+              rows: this.list.map(function (x) { return [U.date(x.expense_date, L, 'short'), t('cat.' + x.category), x.note || '', m(x.amount)]; }), foot: [t('pdf.total'), '', '', m(this.total)] }],
+          };
+        },
       },
       template: '<div class="page">' +
         '<div class="date-nav"><button class="icon-btn" @click="shift(-1)"><ic name="left" :size="20"/></button>' +
@@ -80,6 +90,7 @@
         '<div class="hero-row two"><div><span>{{ $t(\'exp.garageIncome\') }}</span><b>{{ $m(garageIncome) }}</b></div>' +
         '<div><span>{{ $t(\'exp.garageProfit\') }}</span><b :class="{neg: garageIncome - total < 0}">{{ $m(garageIncome - total) }}</b></div></div></div>' +
 
+        '<div class="pdf-row"><pdf-btn :build="pdfDoc"/></div>' +
         '<div v-if="cats.length" class="card"><donut :items="cats" :center="$m(total)" :sub="$t(\'exp.total\')"/></div>' +
         '<empty v-if="!list.length" icon="wallet" :text="$t(\'exp.none\')"/>' +
         '<div v-for="x in list" :key="x.id" class="row-card" @click="$can(\'garage_expenses\', \'update\') && open(x)">' +

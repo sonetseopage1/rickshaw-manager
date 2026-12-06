@@ -26,14 +26,23 @@
       computed: {
         user: function () { return RM.state.session.user; },
         garage: function () { return RM.state.session.garage; },
+        /** Payments written by the other side that still wait for this side's acknowledgement. */
+        waiting: function () {
+          var side = RM.mySide(), n = 0;
+          if (!RM.can('settlements', 'update')) return 0;
+          D.list('settlements').forEach(function (s) { if (!s.confirmed && s.by !== side) { var o = D.get('owners', s.owner_id); if (!(o && o.is_self)) n++; } });
+          return n;
+        },
         items: function () {
           if (RM.isOwnerRole()) return [
             { to: 'drivers', icon: 'user', t: 'more.drivers', d: 'more.driversDesc' },
+            { to: 'settle', icon: 'wallet', t: 'more.settleOwner', d: 'more.settleOwnerDesc', badge: this.waiting },
             { to: 'dues', icon: 'wallet', t: 'more.dues', d: 'more.duesDesc' },
             { to: 'settings', icon: 'sliders', t: 'more.settings', d: 'more.settingsDesc' },
           ];
           return [
             { to: 'setup', icon: 'rickshaw', t: 'more.setup', d: 'more.setupDesc' },
+            { to: 'settle', icon: 'wallet', t: 'more.settle', d: 'more.settleDesc', badge: this.waiting },
             { to: 'dues', icon: 'clock', t: 'more.dues', d: 'more.duesDesc' },
             { to: 'expenses', icon: 'wallet', t: 'more.expenses', d: 'more.expensesDesc' },
             { to: 'logs', icon: 'activity', t: 'more.logs', d: 'more.logsDesc' },
@@ -46,7 +55,7 @@
         '<div><b>{{ user.name }}</b><span class="muted">{{ garage.name }}</span><span class="tag" :class="user.role === \'admin\' ? \'occupied\' : \'free\'">{{ $t(\'role.\' + user.role) }}</span></div></div>' +
         '<sub-card v-if="!$isOwner()"/>' +
         '<div class="menu"><button v-for="i in items" :key="i.to" class="menu-item" @click="$go(i.to)">' +
-        '<span class="mi-ic"><ic :name="i.icon" :size="22"/></span><span class="mi-t"><b>{{ $t(i.t) }}</b><small>{{ $t(i.d) }}</small></span><ic name="right" :size="18"/></button></div>' +
+        '<span class="mi-ic"><ic :name="i.icon" :size="22"/></span><span class="mi-t"><b>{{ $t(i.t) }}</b><small>{{ $t(i.d) }}</small></span><b v-if="i.badge" class="mi-badge">{{ $n(i.badge) }}</b><ic name="right" :size="18"/></button></div>' +
         '</div>',
     });
 
@@ -56,7 +65,7 @@
       mounted: function () { this.load(true); },
       computed: {
         entities: function () {
-          return [{ v: '', l: this.$t('common.all') }].concat(['entries', 'assignments', 'rickshaws', 'drivers', 'owners', 'garage_expenses'].map(function (k) {
+          return [{ v: '', l: this.$t('common.all') }].concat(['entries', 'assignments', 'rickshaws', 'drivers', 'owners', 'garage_expenses', 'settlements'].map(function (k) {
             return { v: k, l: RM.t('ent.' + k) };
           }));
         },

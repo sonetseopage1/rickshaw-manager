@@ -208,8 +208,9 @@ class SyncTest extends TestCase
         $this->assertSame('017', $c['drivers'][0]['phone']);
         $this->assertNull($c['rickshaws'][0]['note']);
 
-        // read-only, no logs, no staff management
-        $this->postJson('/api/sync', ['changes' => ['entries' => [array_merge($eA, ['deposit' => 1, 'updated_at' => $now + 5000])]]], $this->h($token))->assertStatus(403);
+        // read-only for everything except their own settlements, no logs, no staff management
+        $this->postJson('/api/sync', ['changes' => ['entries' => [array_merge($eA, ['deposit' => 1, 'updated_at' => $now + 5000])]]], $this->h($token))
+            ->assertOk()->assertJsonPath('overrides.entries.0.deposit', 400);
         $this->assertEquals(400, \DB::table('entries')->where('id', $eA['id'])->value('deposit'));
         $this->getJson('/api/logs', $this->h($token))->assertForbidden();
         $this->getJson('/api/users', $this->h($token))->assertForbidden();
@@ -219,6 +220,87 @@ class SyncTest extends TestCase
         $this->postJson('/api/sync', ['changes' => ['assignments' => [$asB]]], $this->h($admin))->assertOk();
         $res2 = $this->postJson('/api/sync', ['cursor' => $res->json('cursor')], $this->h($token))->assertOk();
         $this->assertContains('Driver 2', array_column($res2->json('changes.drivers'), 'name'));
+    }
+
+    public function test_settlements_payments_to_owners_and_acknowledgement(): void
+    {
+        [$admin] = $this->register();
+        $now = now()->getTimestampMs();
+        $id = fn () => (string) Str::uuid();
+        $ownA = ['id' => $id(), 'updated_at' => $now, 'name' => 'Owner A'];
+        $ownB = ['id' => $id(), 'updated_at' => $now, 'name' => 'Owner B'];
+        $me = ['id' => $id(), 'updated_at' => $now, 'name' => 'Me', 'is_self' => true];
+        $rA = ['id' => $id(), 'updated_at' => $now, 'number' => 'A-1', 'owner_id' => $ownA['id']];
+        $rB = ['id' => $id(), 'updated_at' => $now, 'number' => 'B-1', 'owner_id' => $ownB['id']];
+        $this->postJson('/api/sync', ['changes' => ['owners' => [$ownA, $ownB, $me], 'rickshaws' => [$rA, $rB]]], $this->h($admin))->assertOk();
+        $this->postJson('/api/users', ['name' => 'Mr A', 'login' => 'sownera', 'password' => 'secret12', 'role' => 'owner', 'owner_ref' => $ownA['id']], $this->h($admin))->assertCreated();
+        $this->postJson('/api/users', ['name' => 'Mgr', 'login' => 'smgr', 'password' => 'secret12', 'role' => 'manager'], $this->h($admin))->assertCreated();
+        $this->postJson('/api/users', ['name' => 'Pal', 'login' => 'spartner', 'password' => 'secret12', 'role' => 'partner'], $this->h($admin))->assertCreated();
+        $owner = $this->postJson('/api/auth/login', ['login' => 'sownera', 'password' => 'secret12'])->json('token');
+        $mgr = $this->postJson('/api/auth/login', ['login' => 'smgr', 'password' => 'secret12'])->json('token');
+        $partner = $this->postJson('/api/auth/login', ['login' => 'spartner', 'password' => 'secret12'])->json('token');
+
+        $S = fn (array $o, array $x = []) => $x + ['id' => $id(), 'updated_at' => $now + 100, 'owner_id' => $o['id'], 'from_date' => '2026-10-01', 'to_date' => '2026-10-07',
+            'paid_date' => '2026-10-08', 'amount' => 2500, 'by' => 'garage', 'confirmed' => false];
+        $push = fn (string $tok, array $rows) => $this->postJson('/api/sync', ['changes' => ['settlements' => $rows]], $this->h($tok));
+        $row = fn (string $sid) => \DB::table('settlements')->where('id', $sid)->first();
+
+        // garage side writes it down: it waits for the owner
+        $g = $S($ownA, ['rickshaw_id' => $rA['id']]);
+        $push($admin, [$g])->assertOk();
+        $this->assertSame(0, (int) $row($g['id'])->confirmed);
+
+        // the garage cannot acknowledge its own entry; the owner can
+        $push($admin, [$g + ['confirmed' => true, 'updated_at' => $now + 200]])->assertOk();
+        $this->assertSame(0, (int) $row($g['id'])->confirmed);
+        $push($owner, [array_merge($g, ['confirmed' => true, 'updated_at' => $now + 300])])->assertOk();
+        $this->assertSame(1, (int) $row($g['id'])->confirmed);
+        $this->assertSame('Mr A', $row($g['id'])->ack_name);
+
+        // the owner cannot change amounts on the garage's entry, nor delete it
+        $push($owner, [array_merge($g, ['amount' => 1, 'confirmed' => true, 'updated_at' => $now + 400])])->assertOk();
+        $this->assertEquals(2500, $row($g['id'])->amount);
+        $push($owner, [array_merge($g, ['deleted' => true, 'updated_at' => $now + 500])])->assertOk();
+        $this->assertSame(0, (int) $row($g['id'])->deleted);
+
+        // the owner writes down a payment of their own: only the garage can acknowledge it
+        $o = $S($ownA, ['by' => 'owner', 'amount' => 900, 'from_date' => '2026-10-08', 'to_date' => '2026-10-09']);
+        $push($owner, [$o])->assertOk();
+        $this->assertSame('owner', $row($o['id'])->by);
+        $push($owner, [array_merge($o, ['confirmed' => true, 'updated_at' => $now + 200])])->assertOk();
+        $this->assertSame(0, (int) $row($o['id'])->confirmed);
+        $push($mgr, [array_merge($o, ['confirmed' => true, 'updated_at' => $now + 300])])->assertOk();
+        $this->assertSame(1, (int) $row($o['id'])->confirmed);
+        // editing the amount afterwards clears the acknowledgement
+        $push($owner, [array_merge($o, ['amount' => 950, 'confirmed' => true, 'updated_at' => $now + 400])])->assertOk();
+        $this->assertSame(0, (int) $row($o['id'])->confirmed);
+
+        // an owner cannot write for somebody else, or claim another owner's rickshaw
+        $x = $S($ownB, ['by' => 'owner']);
+        $push($owner, [$x])->assertOk();
+        $this->assertNull($row($x['id']));
+        $y = $S($ownA, ['rickshaw_id' => $rB['id']]);
+        $push($admin, [$y])->assertOk();
+        $this->assertNull($row($y['id']));
+        $push($admin, [$S($ownA, ['from_date' => '2026-10-09', 'to_date' => '2026-10-01'])]);
+        $this->assertSame(2, \DB::table('settlements')->count());
+
+        // an admin recording for their own owner row needs no second signature
+        $self = $S($me, ['by' => 'owner']);
+        $push($admin, [$self])->assertOk();
+        $this->assertSame(1, (int) $row($self['id'])->confirmed);
+
+        // owners only receive their own rows; the partner sees all but changes nothing; the manager changes the rest
+        $ownerRows = $this->postJson('/api/sync', ['cursor' => 0], $this->h($owner))->json('changes.settlements');
+        $this->assertCount(2, $ownerRows);
+        $this->assertCount(3, $this->postJson('/api/sync', ['cursor' => 0], $this->h($partner))->json('changes.settlements'));
+        $this->postJson('/api/sync', ['changes' => ['settlements' => [$S($ownA)]]], $this->h($partner))->assertStatus(403);
+
+        // an unacknowledged entry can be deleted by whoever wrote it
+        $z = $S($ownA);
+        $push($mgr, [$z])->assertOk();
+        $push($mgr, [array_merge($z, ['deleted' => true, 'updated_at' => $now + 900])])->assertOk();
+        $this->assertSame(1, (int) $row($z['id'])->deleted);
     }
 
     public function test_profile_pictures_driver_photos_and_nid_scans(): void

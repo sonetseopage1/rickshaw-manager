@@ -3,7 +3,7 @@
   var RM = window.RM;
   var reactive = Vue.reactive;
 
-  var TABLES = ['owners', 'drivers', 'rickshaws', 'assignments', 'entries', 'garage_expenses'];
+  var TABLES = ['owners', 'drivers', 'rickshaws', 'assignments', 'entries', 'garage_expenses', 'settlements'];
   var FIELDS = {
     owners: ['name', 'phone', 'address', 'note', 'is_self'],
     drivers: ['name', 'phone', 'nid', 'address', 'note', 'is_active', 'photo_id', 'nid_front_id', 'nid_back_id'],
@@ -11,6 +11,7 @@
     assignments: ['rickshaw_id', 'driver_id', 'start_date', 'end_date', 'expected_rent', 'note'],
     entries: ['rickshaw_id', 'driver_id', 'owner_id', 'entry_date', 'deposit', 'due', 'expense', 'expense_type', 'garage_charge', 'taken_time', 'deposit_time', 'note'],
     garage_expenses: ['category', 'amount', 'expense_date', 'note'],
+    settlements: ['owner_id', 'rickshaw_id', 'from_date', 'to_date', 'paid_date', 'amount', 'by', 'confirmed', 'ack_name', 'note'],
   };
   // Mirrors the server (SyncSchema): c = create, u = update, d = delete.
   var PERM = {
@@ -20,6 +21,7 @@
     assignments: { admin: 'cud', manager: 'cud', owner: '', partner: '' },
     entries: { admin: 'cud', manager: 'cud', owner: '', partner: '' },
     garage_expenses: { admin: 'cud', manager: 'cud', owner: '', partner: '' },
+    settlements: { admin: 'cud', manager: 'cud', owner: 'cud', partner: '' },
   };
   var BATCH = 300;
 
@@ -98,6 +100,7 @@
       case 'assignments': return a.filter(function (x) { return s.rick.has(x.rickshaw_id); });
       case 'drivers': return a.filter(function (d) { return s.drivers.has(d.id); });
       case 'entries': return a.filter(function (e) { return ownEntry(e, s); });
+      case 'settlements': return a.filter(function (x) { return x.owner_id === s.self; });
       default: return []; // the garage's own costs are not the owner's business
     }
   }
@@ -138,6 +141,7 @@
   }
   function realRole() { return state.session ? state.session.user.role : null; }
   function can(t, action) {
+    if (realRole() === 'partner') return false; // partners only look, also in their owner view
     var p = (PERM[t] || {})[role()] || '';
     return p.indexOf(action.charAt(0)) >= 0;
   }
@@ -433,6 +437,10 @@
   RM.isRealOwner = function () { return realRole() === 'owner'; };
   // An admin who owns rickshaws can flip the whole app into the owner's point of view.
   RM.canSwitchMode = function () { return (realRole() === 'admin' || realRole() === 'partner') && !!selfOwnerId(); };
+  /** The owner row this login stands for: a rickshaw owner's own, or the admin's / partner's own rickshaws. */
+  RM.myOwnerId = function () { var u = state.session && state.session.user; return u && u.role === 'owner' ? u.owner_ref : selfOwnerId(); };
+  /** Which side of a settlement the current view writes as. */
+  RM.mySide = function () { return role() === 'owner' ? 'owner' : 'garage'; };
   RM.isPartner = function () { return role() === 'partner'; };
   RM.setMode = function (m) { state.mode = m === 'owner' ? 'owner' : 'garage'; };
 })();

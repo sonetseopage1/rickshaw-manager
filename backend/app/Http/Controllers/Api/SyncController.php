@@ -29,7 +29,7 @@ class SyncController extends Controller
         }
 
         $result = ['overrides' => [], 'dropped' => []];
-        if ($pushed > 0 && ($user->isOwner() || $user->isPartner())) {
+        if ($pushed > 0 && $user->isPartner()) {
             return response()->json(['code' => 'read_only', 'message' => 'This account is view-only.'], 403);
         }
         if ($pushed > 0) {

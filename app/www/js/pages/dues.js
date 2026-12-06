@@ -36,11 +36,25 @@
         toggle: function (id) { RM.state.duesOpen[id || '_'] = !RM.state.duesOpen[id || '_']; },
         isOpen: function (id) { return !!RM.state.duesOpen[id || '_']; },
         rn: function (id) { return B.rickshawNumber(id) || '—'; },
+        pdfDoc: function () {
+          var self = this, t = this.$t.bind(this), L = RM.state.lang;
+          var m = function (v) { return U.money(v, L); }, rows = [];
+          this.groups.forEach(function (g) {
+            g.items.forEach(function (e, i) { rows.push([i ? '' : (g.name || t('entry.noDriver')), U.date(e.entry_date, L, 'short'), self.rn(e.rickshaw_id), m(e.due)]); });
+            if (g.items.length > 1) rows.push(['', '', t('pdf.total'), m(g.total)]);
+          });
+          return {
+            title: t('pdf.dues'), file: 'baki', subtitle: U.date(U.today(), L, 'long'),
+            summary: [{ label: t('dues.total'), value: m(this.total), color: '#d97706' }, { label: t('dues.drivers'), value: U.num(this.groups.length, L) }],
+            tables: [{ cols: [{ h: t('pdf.driver'), w: 1.6, bold: true }, { h: t('pdf.date'), w: 1.2 }, { h: t('pdf.rickshaw'), w: 1 }, { h: t('home.due'), w: 1.1, align: 'r' }], rows: rows, foot: [t('pdf.total'), '', '', m(this.total)] }],
+          };
+        },
         edit: function (e) { if (RM.can('entries', 'update')) this.sheet = e; },
       },
       template: '<div class="page">' +
         '<div class="hero small"><div class="hero-main"><span>{{ $t(\'dues.total\') }}</span><b>{{ $m(total) }}</b></div>' +
         '<p class="hero-sub">{{ $n(groups.length) }} {{ $t(\'dues.drivers\') }} · {{ $n(days) }} {{ $t(\'reports.days\') }}</p></div>' +
+        '<div class="pdf-row"><pdf-btn :build="pdfDoc"/></div>' +
         '<p class="muted small dues-hint">{{ $t(\'dues.hint\') }}</p>' +
         '<empty v-if="!groups.length" icon="wallet" :text="$t(\'dues.none\')"/>' +
         '<div v-for="g in groups" :key="g.id || \'_\'" class="due-group">' +

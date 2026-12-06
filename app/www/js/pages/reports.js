@@ -93,6 +93,38 @@
         },
       },
       methods: {
+        pdfDoc: function () {
+          var self = this, t = this.$t.bind(this), T = this.t, S = this.sum, L = RM.state.lang;
+          var m = function (v) { return U.money(v, L); }, n = function (v) { return U.num(v, L); };
+          var staff = !RM.isOwnerRole();
+          var summary = staff ? [
+            { label: t('home.garageNet'), value: m(S.garageProfit), color: '#0f766e' }, { label: t('home.garageIncome'), value: m(T.charge), color: '#d97706' },
+            { label: t('home.garageCost'), value: m(S.utility.total), color: '#dc2626' }, { label: t('home.collected'), value: m(T.deposit), color: '#2563eb' },
+            { label: t('reports.rickshawCosts'), value: m(T.expense), color: '#dc2626' }, { label: t('home.ownersShare'), value: m(T.net), color: '#0f766e' },
+          ] : [
+            { label: t('entry.deposit'), value: m(T.deposit), color: '#2563eb' }, { label: t('entry.expense'), value: m(T.expense), color: '#dc2626' },
+            { label: t('entry.charge'), value: m(T.charge), color: '#d97706' }, { label: t('entry.net'), value: m(T.net), color: '#0f766e' },
+          ];
+          if (staff && T.due) summary.push({ label: t('home.dueTotal'), value: m(T.due), color: '#d97706' });
+          var money = function (x) { return [m(x.deposit), m(x.charge), m(x.expense), m(x.net)]; };
+          var moneyCols = [{ h: t('entry.deposit'), w: 1.2, align: 'r' }, { h: t('pdf.charge'), w: 1, align: 'r' }, { h: t('entry.expense'), w: 1, align: 'r' }, { h: t('entry.net'), w: 1.2, align: 'r', bold: true }];
+          var tables = [];
+          var rk = Object.keys(S.byRickshaw).map(function (id) { return { id: id, x: S.byRickshaw[id], name: B.rickshawNumber(id) || '—' }; }).sort(function (a, b) { return U.natural(a.name, b.name); });
+          if (rk.length) tables.push({ title: t('pdf.rickshawWise'), cols: [{ h: t('pdf.rickshaw'), w: 1.3 }, { h: t('pdf.days'), w: 0.7, align: 'r' }].concat(moneyCols),
+            rows: rk.map(function (r) { return [r.name, n(r.x.count)].concat(money(r.x)); }), foot: [t('pdf.total'), n(T.count)].concat(money(T)) });
+          if (staff && this.owners.length) tables.push({ title: t('pdf.ownerWise'), cols: [{ h: t('pdf.owner'), w: 1.5 }, { h: t('pdf.rickshaw'), w: 0.9, align: 'r' }].concat(moneyCols),
+            rows: this.owners.map(function (o) { return [o.name, n(o.count)].concat(money(o.t)); }), foot: [t('pdf.total'), ''].concat(money(T)) });
+          var dr = Object.keys(S.byDriver).map(function (id) { return { x: S.byDriver[id], name: id ? (B.driverName(id) || '—') : t('entry.noDriver') }; }).sort(function (a, b) { return b.x.deposit - a.x.deposit; });
+          if (dr.length) tables.push({ title: t('pdf.driverWise'), cols: [{ h: t('pdf.driver'), w: 1.5 }, { h: t('pdf.days'), w: 0.7, align: 'r' }, { h: t('entry.deposit'), w: 1.2, align: 'r' }],
+            rows: dr.map(function (d) { return [d.name, n(d.x.count), m(d.x.deposit)]; }) });
+          var et = Object.keys(S.expenseTypes).sort(function (a, b) { return S.expenseTypes[b] - S.expenseTypes[a]; });
+          if (et.length) tables.push({ title: t('pdf.expenseTypes'), cols: [{ h: t('pdf.category'), w: 2 }, { h: t('entry.expense'), w: 1, align: 'r' }],
+            rows: et.map(function (k) { return [t('exp.' + k), m(S.expenseTypes[k])]; }) });
+          var ut = Object.keys(S.utility.byCategory).sort(function (a, b) { return S.utility.byCategory[b] - S.utility.byCategory[a]; });
+          if (staff && ut.length) tables.push({ title: t('pdf.garageCosts'), cols: [{ h: t('pdf.category'), w: 2 }, { h: t('exp.amount'), w: 1, align: 'r' }],
+            rows: ut.map(function (k) { return [t('cat.' + k), m(S.utility.byCategory[k])]; }), foot: [t('pdf.total'), m(S.utility.total)] });
+          return { title: t('pdf.report'), file: 'report', subtitle: this.periodLabel, summary: summary, tables: tables };
+        },
         share: function (o) {
           var m = this.$m.bind(this), t = o.t;
           var lines = [
@@ -109,6 +141,7 @@
       template: '<div class="page">' +
         '<period-bar v-model:period="f.period" v-model:from="f.from" v-model:to="f.to" :keys="[\'today\', \'week\', \'month\', \'lastmonth\', \'30\', \'year\', \'custom\']"/>' +
         '<p class="muted period-lbl">{{ periodLabel }}</p>' +
+        '<div class="pdf-row"><pdf-btn :build="pdfDoc"/></div>' +
         '<div class="seg-scroll tabs"><button v-for="k in tabKeys" :key="k" class="seg" :class="{on: f.tab === k}" @click="f.tab = k">{{ $t(\'reports.tab_\' + k) }}</button></div>' +
 
         '<template v-if="f.tab === \'overview\'">' +

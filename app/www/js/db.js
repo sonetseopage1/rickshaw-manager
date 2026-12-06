@@ -16,7 +16,7 @@
       if (!window.indexedDB) return Promise.resolve(false);
       return new Promise(function (res) {
         var r;
-        try { r = indexedDB.open(name, 2); } catch (e) { return res(false); }
+        try { r = indexedDB.open(name, 3); } catch (e) { return res(false); }
         r.onupgradeneeded = function () {
           var d = r.result;
           // also runs when an older database is upgraded: add whatever is missing

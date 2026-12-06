@@ -153,7 +153,65 @@
     };
   }
 
+  /* ---------- payments to rickshaw owners ("settlements") ---------- */
+
+  function entryOwner(e) {
+    var rk = D.get('rickshaws', e.rickshaw_id);
+    return e.owner_id || (rk && rk.owner_id) || '';
+  }
+
+  function settleIndex() {
+    return D.memo('settleIdx', ['settlements'], function () {
+      var idx = {};
+      D.list('settlements').forEach(function (s) { (idx[s.owner_id] = idx[s.owner_id] || []).push(s); });
+      return idx;
+    });
+  }
+
+  /** Does this payment cover that rickshaw's day? */
+  function covers(s, rid, date) {
+    return s.from_date <= date && date <= s.to_date && (!s.rickshaw_id || s.rickshaw_id === rid);
+  }
+
+  /** 'ok' = owner has the money (acknowledged), 'pending' = written down, waiting for the other side, '' = nothing yet. */
+  function settleState(e, except) {
+    var list = settleIndex()[entryOwner(e)];
+    if (!list) return '';
+    var st = '';
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === except || !covers(list[i], e.rickshaw_id, e.entry_date)) continue;
+      if (list[i].confirmed) return 'ok';
+      st = 'pending';
+    }
+    return st;
+  }
+
+  /** The payment that makes this day count as received (or waits to), for the "who/when" line. */
+  function settlementFor(e) {
+    var list = settleIndex()[entryOwner(e)] || [], pending = null;
+    for (var i = 0; i < list.length; i++) {
+      if (!covers(list[i], e.rickshaw_id, e.entry_date)) continue;
+      if (list[i].confirmed) return list[i];
+      pending = pending || list[i];
+    }
+    return pending;
+  }
+
+  /** What the owner should get for the days in a range that no payment covers yet. */
+  function unsettledNet(ownerId, rickshawId, from, to, except) {
+    var sum = 0, days = 0;
+    D.list('entries').forEach(function (e) {
+      if (e.entry_date < from || e.entry_date > to) return;
+      if (rickshawId && e.rickshaw_id !== rickshawId) return;
+      if (entryOwner(e) !== ownerId || settleState(e, except)) return;
+      var n = net(e);
+      if (n !== 0) { sum += n; days++; }
+    });
+    return { net: sum, days: days };
+  }
+
   RM.biz = {
+    entryOwner: entryOwner, settleState: settleState, settlementFor: settlementFor, unsettledNet: unsettledNet,
     rickshaws: rickshaws, assignmentOn: assignmentOn, driverOn: driverOn, statusOn: statusOn,
     expectedRent: expectedRent, net: net, totals: totals, entriesOn: entriesOn, entryFor: entryFor, overlap: overlap,
     driverBusy: driverBusy, summarize: summarize, num: num,

@@ -92,6 +92,14 @@ class SyncService
                         }
                     }
 
+                    if ($table === 'settlements') {
+                        $data = $this->settlementRules($user, (int) $garage->id, $existing, $data, $deleted);
+                        if ($data === null) {
+                            $this->refuse($table, $existing, $id, $overrides, $dropped);
+                            continue;
+                        }
+                    }
+
                     // Plan limit on rickshaws.
                     if ($table === 'rickshaws' && $action === 'create' && ! $deleted) {
                         $limit = $locked->plan?->max_rickshaws;
@@ -231,6 +239,9 @@ class SyncService
             case 'entries':
                 $q->where($scope['own']);
                 return true;
+            case 'settlements':
+                $q->where('owner_id', $scope['ref']);
+                return true;
         }
         return false; // garage_expenses
     }
@@ -243,6 +254,99 @@ class SyncService
             $row[$f] = null;
         }
         return $row;
+    }
+
+    /**
+     * Who may do what with a payment to an owner.
+     *  - Either side writes it down (`by`); the other side acknowledges it (`confirmed`).
+     *  - Only the side that wrote it may change its content (which clears the acknowledgement) or delete it
+     *    (not once acknowledged, except an admin). The other side may only acknowledge or withdraw the acknowledgement.
+     *  - An admin recording for their own owner row (is_self) is both sides, so it is acknowledged at once.
+     * Returns the data to store, or null when refused.
+     */
+    private function settlementRules(User $user, int $garageId, ?object $old, array $data, bool $deleted): ?array
+    {
+        $role = $user->role;
+        if (! in_array($role, ['admin', 'manager', 'owner'], true)) {
+            return null;
+        }
+        $owner = fn (?string $id) => $id ? DB::table('owners')->where('garage_id', $garageId)->where('id', $id)->where('deleted', 0)->first() : null;
+        $content = ['owner_id', 'rickshaw_id', 'from_date', 'to_date', 'paid_date', 'amount'];
+
+        // the owner row the payment is for
+        $ownerId = $old ? $old->owner_id : $data['owner_id'];
+        if ($role === 'owner' && $ownerId !== strtolower((string) $user->owner_ref)) {
+            return null;
+        }
+        $self = (bool) ($owner($ownerId)->is_self ?? false);
+
+        if (! $old) {
+            $by = match (true) {
+                $role === 'owner' => 'owner',
+                $role === 'admin' && $data['by'] === 'owner' && $self => 'owner',
+                default => 'garage',
+            };
+            if ($role === 'owner' && $data['owner_id'] !== strtolower((string) $user->owner_ref)) {
+                return null;
+            }
+            if (! $this->settlementValid($garageId, $data, $owner)) {
+                return null;
+            }
+            $data['by'] = $by;
+            $data['confirmed'] = $self ? 1 : 0;
+            $data['ack_name'] = $self ? $user->name : null;
+            return $data;
+        }
+
+        $by = $old->by;
+        $creator = ($by === 'garage' && in_array($role, ['admin', 'manager'], true))
+            || ($by === 'owner' && ($role === 'owner' || ($role === 'admin' && $self)));
+        $other = ! $creator || ($role === 'admin' && $self);
+
+        if ($deleted) {
+            return ($role === 'admin' || ($creator && ! $old->confirmed)) ? $data : null;
+        }
+
+        $changed = false;
+        foreach ($content as $k) {
+            if ($this->differs($old->$k, $data[$k] ?? null, SyncSchema::tables()['settlements']['fields'][$k][0])) {
+                $changed = true;
+            }
+        }
+
+        $keep = array_intersect_key((array) $old, SyncSchema::tables()['settlements']['fields']);
+        if (! $creator) {
+            $data = array_merge($keep, ['confirmed' => $data['confirmed'], 'ack_name' => $data['ack_name']]);
+        } elseif ($changed && ! $this->settlementValid($garageId, $data, $owner)) {
+            return null;
+        }
+        $data['by'] = $by;
+
+        if ($changed && $creator) {
+            $data['confirmed'] = $self ? 1 : 0;
+            $data['ack_name'] = $self ? $user->name : null;
+        } elseif ((int) $data['confirmed'] !== (int) $old->confirmed) {
+            if ($other) {
+                $data['ack_name'] = $data['confirmed'] ? $user->name : null;
+            } else {
+                $data['confirmed'] = $old->confirmed;
+                $data['ack_name'] = $old->ack_name;
+            }
+        } else {
+            $data['ack_name'] = $old->ack_name;
+        }
+        return $data;
+    }
+
+    private function settlementValid(int $garageId, array $d, callable $owner): bool
+    {
+        if (! $owner($d['owner_id']) || $d['from_date'] > $d['to_date']) {
+            return false;
+        }
+        if (! empty($d['rickshaw_id'])) {
+            return DB::table('rickshaws')->where('garage_id', $garageId)->where('id', $d['rickshaw_id'])->where('owner_id', $d['owner_id'])->exists();
+        }
+        return true;
     }
 
     private function refuse(string $table, ?object $existing, string $id, array &$overrides, array &$dropped): void
@@ -301,6 +405,7 @@ class SyncService
             'owners', 'drivers' => (string) $get('name'),
             'rickshaws' => (string) $get('number'),
             'garage_expenses' => $get('category') . ' ' . $get('amount'),
+            'settlements' => $this->lookup('owners', 'name', $get('owner_id')) . ' · ' . $get('amount') . ' (' . $get('from_date') . ' → ' . $get('to_date') . ')',
             'entries' => $get('entry_date') . ' · ' . $this->lookup('rickshaws', 'number', $get('rickshaw_id')),
             'assignments' => $this->lookup('rickshaws', 'number', $get('rickshaw_id')) . ' → ' . $this->lookup('drivers', 'name', $get('driver_id')),
             default => '',

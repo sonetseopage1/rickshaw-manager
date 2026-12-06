@@ -416,3 +416,14 @@ h1, h2, h3, h4 { margin: 0; }
 .ev-empty { padding-top: 8px; }
 
 .tag.partner { background: #ede9fe; color: #6d28d9; }
+
+/* payments to rickshaw owners */
+.sbadge { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: var(--off-bg); color: var(--off); white-space: nowrap; }
+.sbadge.ok { background: var(--free-bg); color: var(--free); } .sbadge.pending { background: var(--mnt-bg); color: var(--mnt); } .sbadge.none { background: var(--off-bg); color: var(--off); }
+.mi-badge { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--bad); color: #fff; font-size: 12px; text-align: center; }
+.ack-btn { margin-top: 6px; align-self: flex-start; white-space: nowrap; }
+.suggest-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -2px 0 10px; font-size: 13.5px; }
+.paid-line { margin: -2px 2px 8px; }
+
+.pdf-wrap { display: inline-flex; } .pdf-row { display: flex; justify-content: flex-end; margin: 0 0 8px; }
+.pdf-actions { flex-direction: column; } .pdf-actions .btn { width: 100%; }
