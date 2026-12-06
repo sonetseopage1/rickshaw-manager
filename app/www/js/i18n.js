@@ -48,7 +48,7 @@
     'status.active': 'সচল', 'status.maintenance': 'মেরামতে', 'status.inactive': 'বন্ধ',
 
     'period.today': 'আজ', 'period.yesterday': 'গতকাল', 'period.week': 'এই সপ্তাহ', 'period.month': 'এই মাস',
-    'period.lastmonth': 'গত মাস', 'period.30': '৩০ দিন', 'period.year': 'এ বছর', 'period.custom': 'বেছে নিন',
+    'period.all': 'সব', 'period.lastmonth': 'গত মাস', 'period.30': '৩০ দিন', 'period.year': 'এ বছর', 'period.custom': 'বেছে নিন',
     'period.from': 'শুরু', 'period.to': 'শেষ',
 
     'entries.filter': 'ফিল্টার', 'entries.clear': 'মুছুন', 'entries.owner': 'মালিক', 'entries.none': 'এই সময়ে কোনো হিসাব নেই',
@@ -162,7 +162,7 @@
     'settle.confirm': 'নিশ্চিত করুন, টাকা সঠিক', 'settle.ackShort': 'নিশ্চিত করুন', 'settle.unconfirm': 'নিশ্চিতকরণ তুলে নিন',
     'settle.confirmAsk': 'এই টাকা সঠিক বলে নিশ্চিত করবেন?', 'settle.unconfirmAsk': 'নিশ্চিতকরণ তুলে নেবেন?', 'settle.deleteAsk': 'এই লেনদেন মুছবেন?',
     'settle.hintOther': 'অপর পক্ষ নিশ্চিত করলে এই দিনগুলোর পাশে ✓ চিহ্ন বসবে।', 'settle.hintSelf': 'এটি আপনার নিজের মালিক-তালিকার, তাই সঙ্গে সঙ্গে নিশ্চিত ধরা হবে।',
-    'settle.editResets': 'পরিবর্তন করলে নিশ্চিতকরণ আবার লাগবে।', 'settle.readOnly': 'এটি অপর পক্ষের লেখা, আপনি শুধু নিশ্চিত করতে পারবেন।',
+    'settle.locked': 'নিশ্চিত হয়ে গেছে, তাই এটা আর বদলানো বা মোছা যাবে না।', 'settle.readOnly': 'এটি অপর পক্ষের লেখা, আপনি শুধু নিশ্চিত করতে পারবেন।',
     'settle.gotShort': 'পাওয়া', 'settle.waitShort': 'অপেক্ষায়', 'settle.dayNo': 'পাননি',
     'settle.f_all': 'সব', 'settle.f_ok': 'পাওয়া', 'settle.f_wait': 'অপেক্ষায়', 'settle.f_no': 'বাকি', 'settle.needMe': 'আপনার নিশ্চিতকরণ লাগবে',
     'settle.badRange': 'শুরুর তারিখ শেষের আগে হতে হবে', 'settle.noOwner': 'আপনার সঙ্গে কোনো মালিক যুক্ত নেই', 'settle.paidOn': 'দেওয়া হয়েছে',
@@ -230,7 +230,7 @@
     'status.active': 'Active', 'status.maintenance': 'In repair', 'status.inactive': 'Off',
 
     'period.today': 'Today', 'period.yesterday': 'Yesterday', 'period.week': 'This week', 'period.month': 'This month',
-    'period.lastmonth': 'Last month', 'period.30': '30 days', 'period.year': 'This year', 'period.custom': 'Custom',
+    'period.all': 'All', 'period.lastmonth': 'Last month', 'period.30': '30 days', 'period.year': 'This year', 'period.custom': 'Custom',
     'period.from': 'From', 'period.to': 'To',
 
     'entries.filter': 'Filter', 'entries.clear': 'Clear', 'entries.owner': 'Owner', 'entries.none': 'No entries in this period',
@@ -344,7 +344,7 @@
     'settle.confirm': 'Acknowledge, amount is correct', 'settle.ackShort': 'Acknowledge', 'settle.unconfirm': 'Withdraw acknowledgement',
     'settle.confirmAsk': 'Acknowledge that this amount is correct?', 'settle.unconfirmAsk': 'Withdraw your acknowledgement?', 'settle.deleteAsk': 'Delete this payment?',
     'settle.hintOther': 'Once the other side acknowledges, these days get a ✓ mark.', 'settle.hintSelf': 'This is your own owner entry, so it counts as acknowledged at once.',
-    'settle.editResets': 'Changing it asks for acknowledgement again.', 'settle.readOnly': 'Written by the other side, you can only acknowledge it.',
+    'settle.locked': 'It has been acknowledged, so it can no longer be changed or deleted.', 'settle.readOnly': 'Written by the other side, you can only acknowledge it.',
     'settle.gotShort': 'Paid', 'settle.waitShort': 'Waiting', 'settle.dayNo': 'Not paid',
     'settle.f_all': 'All', 'settle.f_ok': 'Paid', 'settle.f_wait': 'Waiting', 'settle.f_no': 'To pay', 'settle.needMe': 'Needs your acknowledgement',
     'settle.badRange': 'The start date must not be after the end date', 'settle.noOwner': 'No owner is linked to your account', 'settle.paidOn': 'Paid on',

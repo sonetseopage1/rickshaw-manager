@@ -4,7 +4,7 @@
   var RM = window.RM;
   var U = RM.util, D = RM.data, B = RM.biz;
 
-  RM.state.settleFilter = { period: 'month', from: U.monthStart(U.today()), to: U.today(), owner: '', tab: 'payments', show: 'all' };
+  RM.state.settleFilter = { period: 'all', from: U.monthStart(U.today()), to: U.today(), owner: '', tab: 'payments', show: 'all' };
 
   function user() { return RM.state.session.user; }
   function ownerRow(id) { return id ? D.get('owners', id) : null; }
@@ -43,15 +43,17 @@
       },
       computed: {
         mine: function () { return isCreator(this.item); },
-        editable: function () { return RM.can('settlements', this.item ? 'update' : 'create') && this.mine; },
+        /** Acknowledged by the other side: final, nobody may change or delete it (an admin's own owner row has no other side). */
+        locked: function () { var s = this.item; return !!s && !!s.confirmed && !isSelf(s.owner_id); },
+        editable: function () { return RM.can('settlements', this.item ? 'update' : 'create') && this.mine && !this.locked; },
         self: function () { return isSelf(this.f.owner_id); },
         canAck: function () {
           var s = this.item;
-          return !!s && !this.mine && RM.can('settlements', 'update') && !isSelf(s.owner_id);
+          return !!s && !this.mine && !s.confirmed && RM.can('settlements', 'update') && !isSelf(s.owner_id);
         },
         canDelete: function () {
           var s = this.item;
-          return !!s && RM.can('settlements', 'delete') && (user().role === 'admin' || (this.mine && !s.confirmed));
+          return !!s && !this.locked && RM.can('settlements', 'delete') && (user().role === 'admin' || this.mine);
         },
         owners: function () { return D.list('owners').slice().sort(function (a, b) { return U.natural(a.name, b.name); }); },
         rickshaws: function () {
@@ -149,15 +151,15 @@
         '<span v-else class="muted">{{ $t(\'settle.suggestNone\') }}</span></p>' +
         '<fld :label="$t(\'entry.note\')"><textarea rows="2" v-model="f.note" :disabled="!editable"></textarea></fld>' +
 
-        '<p v-if="editable && !self" class="note"><ic name="info" :size="16"/> {{ $t(\'settle.hintOther\') }}<template v-if="item && item.confirmed"> {{ $t(\'settle.editResets\') }}</template></p>' +
+        '<p v-if="editable && !self" class="note"><ic name="info" :size="16"/> {{ $t(\'settle.hintOther\') }}</p>' +
         '<p v-else-if="editable && self" class="note"><ic name="info" :size="16"/> {{ $t(\'settle.hintSelf\') }}</p>' +
+        '<p v-else-if="locked" class="note"><ic name="info" :size="16"/> {{ $t(\'settle.locked\') }}</p>' +
         '<p v-else-if="item && canAck" class="note"><ic name="info" :size="16"/> {{ $t(\'settle.readOnly\') }}</p>' +
         '<p v-if="err" class="form-err">{{ err }}</p>' +
 
         '<div class="sheet-actions">' +
         '<button v-if="canDelete" type="button" class="btn danger-o" @click="remove"><ic name="trash" :size="18"/> {{ $t(\'common.delete\') }}</button>' +
         '<button v-if="canAck && !item.confirmed" type="button" class="btn primary grow" @click="ack(true)"><ic name="check" :size="18"/> {{ $t(\'settle.confirm\') }}</button>' +
-        '<button v-if="canAck && item.confirmed" type="button" class="btn ghost grow" @click="ack(false)">{{ $t(\'settle.unconfirm\') }}</button>' +
         '<button v-if="editable" class="btn primary grow" type="submit"><ic name="check" :size="18"/> {{ $t(\'common.save\') }}</button>' +
         '</div></form></sheet>',
     });
@@ -271,7 +273,7 @@
             }),
           });
           return {
-            title: t('pdf.settle'), file: 'taka_lenden', subtitle: r[0] === r[1] ? U.date(r[0], L, 'long') : U.date(r[0], L) + ' – ' + U.date(r[1], L), notes: notes,
+            title: t('pdf.settle'), file: 'taka_lenden', subtitle: this.f.period === 'all' ? t('period.all') : r[0] === r[1] ? U.date(r[0], L, 'long') : U.date(r[0], L) + ' – ' + U.date(r[1], L), notes: notes,
             summary: [{ label: t('settle.net'), value: m(S.net), color: '#0f766e' }, { label: t('settle.received'), value: m(S.ok), color: '#2563eb' },
               { label: t('settle.waiting'), value: m(S.wait), color: '#d97706' }, { label: t('settle.unpaid'), value: m(S.no), color: '#dc2626' }],
             tables: tables,
@@ -281,7 +283,7 @@
       },
       template: '<div class="page">' +
         '<p v-if="noOwner" class="note warn"><ic name="alert" :size="16"/> {{ $t(\'settle.noOwner\') }}</p>' +
-        '<period-bar v-model:period="f.period" v-model:from="f.from" v-model:to="f.to" :keys="[\'today\', \'week\', \'month\', \'lastmonth\', \'year\', \'custom\']"/>' +
+        '<period-bar v-model:period="f.period" v-model:from="f.from" v-model:to="f.to" :keys="[\'all\', \'today\', \'week\', \'month\', \'lastmonth\', \'year\', \'custom\']"/>' +
         '<fld v-if="staff" :label="$t(\'settle.owner\')"><select v-model="f.owner"><option value="">{{ $t(\'settle.allOwners\') }}</option>' +
         '<option v-for="o in owners" :key="o.id" :value="o.id">{{ o.name }}</option></select></fld>' +
 

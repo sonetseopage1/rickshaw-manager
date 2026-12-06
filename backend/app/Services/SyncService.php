@@ -259,8 +259,9 @@ class SyncService
     /**
      * Who may do what with a payment to an owner.
      *  - Either side writes it down (`by`); the other side acknowledges it (`confirmed`).
-     *  - Only the side that wrote it may change its content (which clears the acknowledgement) or delete it
-     *    (not once acknowledged, except an admin). The other side may only acknowledge or withdraw the acknowledgement.
+     *  - Only the side that wrote it may change its content or delete it, and only until the other side has acknowledged it.
+     *    The other side may only acknowledge. An acknowledged payment is final.
+     *    (A self-owner row has no second party, so it stays editable.)
      *  - An admin recording for their own owner row (is_self) is both sides, so it is acknowledged at once.
      * Returns the data to store, or null when refused.
      */
@@ -298,13 +299,18 @@ class SyncService
             return $data;
         }
 
+        // Once the other side has acknowledged it, the payment is final: no edits, no delete, no withdrawing.
+        if ($old->confirmed && ! $self) {
+            return null;
+        }
+
         $by = $old->by;
         $creator = ($by === 'garage' && in_array($role, ['admin', 'manager'], true))
             || ($by === 'owner' && ($role === 'owner' || ($role === 'admin' && $self)));
         $other = ! $creator || ($role === 'admin' && $self);
 
         if ($deleted) {
-            return ($role === 'admin' || ($creator && ! $old->confirmed)) ? $data : null;
+            return ($role === 'admin' || $creator) ? $data : null;
         }
 
         $changed = false;

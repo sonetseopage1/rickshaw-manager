@@ -15,6 +15,7 @@
       case 'month': return [U.monthStart(t), t];
       case 'lastmonth': var lm = U.addMonths(U.monthStart(t), -1); return [lm, U.monthEnd(lm)];
       case '30': return [U.addDays(t, -29), t];
+      case 'all': return ['1970-01-01', '2999-12-31'];
       case 'year': return [t.slice(0, 4) + '-01-01', t];
       default: return [from || t, to || t];
     }
@@ -28,7 +29,10 @@
       computed: { range: function () { return RM.periodRange(this.period, this.from, this.to); } },
       methods: {
         pick: function (k) {
-          if (k === 'custom') { this.$emit('update:from', this.range[0]); this.$emit('update:to', this.range[1]); }
+          if (k === 'custom') {
+            var r = this.period === 'all' ? [U.monthStart(U.today()), U.today()] : this.range;
+            this.$emit('update:from', r[0]); this.$emit('update:to', r[1]);
+          }
           this.$emit('update:period', k);
         },
         setDate: function (which, v) {
@@ -39,7 +43,7 @@
         },
       },
       template: '<div><div class="seg-scroll"><button v-for="k in keys" :key="k" class="seg" :class="{on: period === k}" @click="pick(k)">{{ $t(\'period.\' + k) }}</button></div>' +
-        '<div class="row2 custom-range"><fld :label="$t(\'period.from\')"><input type="date" :value="range[0]" :max="range[1]" @change="setDate(\'from\', $event.target.value)"></fld>' +
+        '<div v-if="period !== \'all\'" class="row2 custom-range"><fld :label="$t(\'period.from\')"><input type="date" :value="range[0]" :max="range[1]" @change="setDate(\'from\', $event.target.value)"></fld>' +
         '<fld :label="$t(\'period.to\')"><input type="date" :value="range[1]" :min="range[0]" @change="setDate(\'to\', $event.target.value)"></fld></div></div>',
     });
 

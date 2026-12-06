@@ -257,11 +257,13 @@ class SyncTest extends TestCase
         $this->assertSame(1, (int) $row($g['id'])->confirmed);
         $this->assertSame('Mr A', $row($g['id'])->ack_name);
 
-        // the owner cannot change amounts on the garage's entry, nor delete it
-        $push($owner, [array_merge($g, ['amount' => 1, 'confirmed' => true, 'updated_at' => $now + 400])])->assertOk();
+        // an acknowledged payment is final: nobody edits, deletes or withdraws it, not even the admin
+        $push($admin, [array_merge($g, ['amount' => 1, 'confirmed' => true, 'updated_at' => $now + 400])])->assertOk();
         $this->assertEquals(2500, $row($g['id'])->amount);
-        $push($owner, [array_merge($g, ['deleted' => true, 'updated_at' => $now + 500])])->assertOk();
+        $push($admin, [array_merge($g, ['deleted' => true, 'updated_at' => $now + 500])])->assertOk();
         $this->assertSame(0, (int) $row($g['id'])->deleted);
+        $push($owner, [array_merge($g, ['confirmed' => false, 'updated_at' => $now + 600])])->assertOk();
+        $this->assertSame(1, (int) $row($g['id'])->confirmed);
 
         // the owner writes down a payment of their own: only the garage can acknowledge it
         $o = $S($ownA, ['by' => 'owner', 'amount' => 900, 'from_date' => '2026-10-08', 'to_date' => '2026-10-09']);
@@ -271,9 +273,10 @@ class SyncTest extends TestCase
         $this->assertSame(0, (int) $row($o['id'])->confirmed);
         $push($mgr, [array_merge($o, ['confirmed' => true, 'updated_at' => $now + 300])])->assertOk();
         $this->assertSame(1, (int) $row($o['id'])->confirmed);
-        // editing the amount afterwards clears the acknowledgement
-        $push($owner, [array_merge($o, ['amount' => 950, 'confirmed' => true, 'updated_at' => $now + 400])])->assertOk();
-        $this->assertSame(0, (int) $row($o['id'])->confirmed);
+        // and it is final from then on
+        $push($owner, [array_merge($o, ['amount' => 950, 'updated_at' => $now + 400])])->assertOk();
+        $this->assertEquals(900, $row($o['id'])->amount);
+        $this->assertSame(1, (int) $row($o['id'])->confirmed);
 
         // an owner cannot write for somebody else, or claim another owner's rickshaw
         $x = $S($ownB, ['by' => 'owner']);
