@@ -24,7 +24,7 @@ RM.state.homePeriod = 'day';
     });
 
     app.component('page-home', {
-      data: function () { return { entrySheet: null, assignSheet: null, detail: null, expenseSheet: null, driverInfo: null, viewEntry: null }; },
+      data: function () { return { entrySheet: null, assignSheet: null, detail: null, expenseSheet: null, driverInfo: null, viewEntry: null, invoice: null }; },
       computed: {
         s: function () { return RM.state; },
         date: {
@@ -133,6 +133,16 @@ RM.state.homePeriod = 'day';
         },
       },
       methods: {
+        /** 'ok' = this day is on an invoice the owner confirmed (tick), 'pending' = on an invoice not confirmed yet. */
+        mark: function (c) {
+          var st = '';
+          c.entries.forEach(function (e) { var x = B.settleState(e); if (x === 'ok' || (x && !st)) st = x; });
+          return st;
+        },
+        /** Tap the tick: see which invoice settled this day. */
+        openInvoice: function (c) {
+          for (var i = 0; i < c.entries.length; i++) { var s = B.settlementFor(c.entries[i]); if (s) { this.invoice = s; return; } }
+        },
         /** Staff open the entry form; an owner (read-only) looks at the day's entry or the driver. */
         cardClick: function (c) {
           if (RM.can('entries', 'create')) return this.open(c);
@@ -214,7 +224,7 @@ RM.state.homePeriod = 'day';
 
         '<div class="rk-grid">' +
         '<div v-for="c in shown" :key="c.r.id" class="rk" :class="[c.status, {done: c.done}]" @click="cardClick(c)">' +
-        '<div class="rk-top"><span class="rk-no">{{ c.r.number }}</span><span class="tag" :class="c.done ? \'done\' : c.status">{{ c.done ? $t(\'home.s_done\') : $t(\'home.s_\' + c.status) }}</span></div>' +
+        '<div class="rk-top"><span class="rk-no">{{ c.r.number }}<button v-if="mark(c)" type="button" class="rk-tick" :class="mark(c)" @click.stop="openInvoice(c)" :aria-label="$t(\'settle.view\')"><ic :name="mark(c) === \'ok\' ? \'check\' : \'clock\'" :size="14"/></button></span><span class="tag" :class="c.done ? \'done\' : c.status">{{ c.done ? $t(\'home.s_done\') : $t(\'home.s_\' + c.status) }}</span></div>' +
         '<div class="rk-owner" v-if="c.owner">{{ c.owner }}</div>' +
         '<div class="rk-driver" :class="{none: !c.driver, tap: $isOwner() && c.driver}" @click.stop="$isOwner() && c.driver && (driverInfo = c.driver)"><avatar v-if="c.driver" :id="c.driver.photo_id" :name="c.driver.name" :size="22"/><ic v-else name="user" :size="15"/> {{ c.driver ? c.driver.name : $t(\'home.noDriver\') }}</div>' +
         '<div v-if="c.entries.length" class="rk-money">' +
@@ -235,6 +245,7 @@ RM.state.homePeriod = 'day';
         '</template>' +
 
         '<button v-if="cards.length && $can(\'entries\', \'create\')" class="fab" @click="entrySheet = {entry: null, rickshawId: \'\'}" :aria-label="$t(\'entry.new\')"><ic name="plus" :size="26"/></button>' +
+        '<settle-sheet v-if="invoice" :item="invoice" @close="invoice = null"/>' +
         '<entry-view v-if="viewEntry" :entry="viewEntry" @close="viewEntry = null"/>' +
         '<driver-info v-if="driverInfo" :driver="driverInfo" @close="driverInfo = null"/>' +
         '<detail-sheet v-if="detail" :kind="detail" :from="range[0]" :to="range[1]" @close="detail = null" @add="expenseSheet = {}" @edit="expenseSheet = $event"/>' +
