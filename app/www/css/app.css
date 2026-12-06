@@ -437,6 +437,13 @@ h1, h2, h3, h4 { margin: 0; }
 .inv-list { max-height: 240px; overflow: auto; margin: 6px 0 12px; border: 1px solid var(--line); border-radius: 12px; }
 .inv-row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 14px; } .inv-row:last-child { border-bottom: 0; }
 
-.rk-tick { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-left: 6px; padding: 0; border: 0; border-radius: 50%; background: #fff; color: var(--free); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
-.rk-tick.pending { color: var(--mnt); }
+.rk-tick { display: inline-flex; align-items: center; justify-content: center; position: relative; width: 26px; height: 26px; margin-left: 7px; padding: 0; border: 0; border-radius: 50%; color: #fff; cursor: pointer;
+  background: linear-gradient(145deg, #4ade80, #059669); box-shadow: 0 0 0 3px rgba(74, 222, 128, .28), 0 3px 8px rgba(5, 150, 105, .5);
+  animation: tickPop .35s cubic-bezier(.2, 1.4, .4, 1) both; transition: transform .12s; }
+.rk-tick .ic { stroke-width: 3.2; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .25)); }
+.rk-tick:active { transform: scale(.88); }
+.rk-tick.pending { background: linear-gradient(145deg, #fcd34d, #d97706); box-shadow: 0 0 0 3px rgba(252, 211, 77, .3), 0 3px 8px rgba(217, 119, 6, .45); }
+.rk-tick.pending .ic { stroke-width: 2.6; }
+@keyframes tickPop { 0% { transform: scale(.4); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .rk-tick { animation: none; } }
 .rk-top { align-items: center; } .rk-no { display: inline-flex; align-items: center; }
