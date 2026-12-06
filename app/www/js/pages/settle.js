@@ -29,7 +29,7 @@
         var it = this.item, today = U.today();
         var owner = it ? it.owner_id : (ownerSide() ? (RM.myOwnerId() || '') : (this.owner || ''));
         return {
-          err: '', showEntries: false, withBefore: it ? this.hadBefore(it) : true,
+          err: '', showEntries: false, withBefore: it ? this.hadBefore(it) : true, withAdj: it ? !!it.adjust : true,
           pay: { date: today, note: '' },
           f: {
             owner_id: owner, rickshaw_id: it ? (it.rickshaw_id || '') : (this.rickshaw || ''),
@@ -76,7 +76,10 @@
         },
         beforeNet: function () { return B.sumNet(this.beforeList); },
         billed: function () { return this.inRangeList.concat(this.withBefore ? this.beforeList : []); },
-        total: function () { return B.sumNet(this.billed); },
+        /** Difference left by an invoice written by the older app, still owed (+) or overpaid (-). */
+        adj: function () { return this.f.owner_id ? B.legacyDiff(this.f.owner_id, this.item && this.item.id) : 0; },
+        adjUsed: function () { return this.withAdj ? this.adj : 0; },
+        total: function () { return Math.round((B.sumNet(this.billed) + this.adjUsed) * 100) / 100; },
         /** The entries of the invoice being looked at. */
         listed: function () {
           var s = this.item;
@@ -114,11 +117,11 @@
           var f = this.f, it = this.item;
           if (!f.owner_id || !f.from_date || !f.to_date) { this.err = this.$t('common.required'); return; }
           if (f.from_date > f.to_date) { this.err = this.$t('settle.badRange'); return; }
-          if (!this.billed.length || this.total <= 0) { this.err = this.$t('settle.nothing'); return; }
+          if ((!this.billed.length && !this.adjUsed) || this.total <= 0) { this.err = this.$t('settle.nothing'); return; }
           var self = isSelf(f.owner_id), today = U.today();
           var row = {
             owner_id: f.owner_id, rickshaw_id: f.rickshaw_id || null, from_date: f.from_date, to_date: f.to_date,
-            amount: this.total, note: (f.note || '').trim() || null, by: 'owner',
+            amount: this.total, adjust: this.adjUsed || null, note: (f.note || '').trim() || null, by: 'owner',
             entry_ids: this.billed.map(function (e) { return e.id; }),
           };
           if (!it) Object.assign(row, { paid: self, paid_by: self ? user().name : null, paid_date: self ? today : null, confirmed: self, ack_name: self ? user().name : null });
@@ -178,6 +181,9 @@
         '<div v-if="beforeList.length" class="before-box"><b>{{ $t(\'settle.beforeLine\') }}</b>' +
         '<span class="muted">{{ $n(beforeList.length) }} {{ $t(\'settle.beforeCount\') }} · <b class="c-due">{{ $m(beforeNet) }}</b></span>' +
         '<label class="adj-chk"><input type="checkbox" v-model="withBefore"> {{ $t(\'settle.beforeInclude\') }}</label></div>' +
+        '<div v-if="adj" class="before-box"><b>{{ $t(\'settle.adjLine\') }}: <span :class="adj > 0 ? \'c-due\' : \'c-exp\'">{{ adj > 0 ? \'+\' : \'\' }}{{ $m(adj) }}</span></b>' +
+        '<span class="muted">{{ $t(\'settle.adjWhy\') }}</span>' +
+        '<label class="adj-chk"><input type="checkbox" v-model="withAdj"> {{ $t(\'settle.adjInclude\') }}</label></div>' +
         '<div class="inv-total"><span class="muted">{{ $t(\'settle.invoiceAmount\') }}<small> · {{ $n(billed.length) }} {{ $t(\'settle.beforeCount\') }}</small></span><b>{{ $m(total) }}</b></div>' +
         '<fld :label="$t(\'entry.note\')"><textarea rows="2" v-model="f.note"></textarea></fld>' +
         '</template>' +
@@ -187,6 +193,7 @@
         '<div class="di-row"><span>{{ $t(\'pdf.period\') }}</span><b>{{ $d(item.from_date, \'short\') }} – {{ $d(item.to_date, \'short\') }}</b></div>' +
         '<div class="di-row"><span>{{ $t(\'settle.rickshaw\') }}</span><b>{{ item.rickshaw_id ? rn(item.rickshaw_id) : $t(\'settle.allRickshaws\') }}</b></div>' +
         '<div class="inv-total"><span class="muted">{{ $t(\'settle.invoiceAmount\') }}<small> · {{ $n((item.entry_ids || []).length) }} {{ $t(\'settle.beforeCount\') }}</small></span><b>{{ $m(item.amount) }}</b></div>' +
+        '<div v-if="item.adjust" class="di-row"><span>{{ $t(\'settle.adjRow\') }}</span><b :class="item.adjust > 0 ? \'c-due\' : \'c-exp\'">{{ item.adjust > 0 ? \'+\' : \'\' }}{{ $m(item.adjust) }}</b></div>' +
         '<div v-if="item.paid" class="di-row"><span>{{ $t(\'settle.paidOn\') }}</span><b>{{ $d(item.paid_date) }} · {{ item.paid_by || $t(\'settle.paidByOwner\') }}</b></div>' +
         '<div v-if="item.pay_note" class="ev-note"><small class="muted">{{ $t(\'settle.payNote\') }}</small><p>{{ item.pay_note }}</p></div>' +
         '<div v-if="item.note" class="ev-note"><small class="muted">{{ $t(\'entry.note\') }}</small><p>{{ item.note }}</p></div>' +

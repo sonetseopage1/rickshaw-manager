@@ -333,6 +333,44 @@ class SyncTest extends TestCase
         $this->postJson('/api/sync', ['changes' => ['settlements' => [$S]]], $this->h($partner))->assertStatus(403);
     }
 
+    public function test_invoice_can_carry_the_difference_of_an_older_format_invoice(): void
+    {
+        [$admin] = $this->register();
+        $now = now()->getTimestampMs();
+        $id = fn () => (string) Str::uuid();
+        $oA = ['id' => $id(), 'updated_at' => $now, 'name' => 'Owner A'];
+        $rA = ['id' => $id(), 'updated_at' => $now, 'number' => 'A-1', 'owner_id' => $oA['id']];
+        $E = fn ($d, $dep) => ['id' => $id(), 'updated_at' => $now, 'rickshaw_id' => $rA['id'], 'owner_id' => $oA['id'], 'entry_date' => $d, 'deposit' => $dep, 'garage_charge' => 100];
+        $old1 = $E('2026-10-02', 500); $old2 = $E('2026-10-03', 550); $new1 = $E('2026-10-20', 600);
+        $this->postJson('/api/sync', ['changes' => ['owners' => [$oA], 'rickshaws' => [$rA], 'entries' => [$old1, $old2, $new1]]], $this->h($admin))->assertOk();
+        $this->postJson('/api/users', ['name' => 'Mr A', 'login' => 'adjowner', 'password' => 'secret12', 'role' => 'owner', 'owner_ref' => $oA['id']], $this->h($admin))->assertCreated();
+        $owner = $this->postJson('/api/auth/login', ['login' => 'adjowner', 'password' => 'secret12'])->json('token');
+        $garage = \DB::table('garages')->value('id');
+        // an invoice written by the older app: no entry list, 800 billed while the days net 850
+        \DB::table('settlements')->insert(['id' => $id(), 'garage_id' => $garage, 'updated_at' => $now, 'server_ts' => 99, 'deleted' => 0, 'owner_id' => $oA['id'],
+            'from_date' => '2026-10-01', 'to_date' => '2026-10-10', 'paid_date' => '2026-10-11', 'amount' => 800, 'paid' => 1, 'by' => 'garage', 'confirmed' => 1]);
+
+        $S = fn (array $x = []) => $x + ['id' => $id(), 'updated_at' => $now + 10, 'owner_id' => $oA['id'], 'from_date' => '2026-10-11', 'to_date' => '2026-10-31', 'by' => 'owner',
+            'amount' => 500, 'adjust' => 50, 'entry_ids' => [$new1['id']]];
+        $push = fn (array $row) => $this->postJson('/api/sync', ['changes' => ['settlements' => [$row]]], $this->h($owner))->assertOk();
+
+        $push($S(['id' => $id(), 'adjust' => 80, 'amount' => 530]));   // more than the 50 that is owed
+        $push($S(['id' => $id(), 'adjust' => 50, 'amount' => 500]));   // entries 500 + 50 would be 550
+        $this->assertSame(1, \DB::table('settlements')->count());
+        $ok = $S(['amount' => 550]);
+        $push($ok);
+        $this->assertSame(2, \DB::table('settlements')->count());
+        $this->assertEquals(50, \DB::table('settlements')->where('id', $ok['id'])->value('adjust'));
+
+        // the same difference cannot be carried twice
+        $e2 = $E('2026-10-25', 300);
+        $this->postJson('/api/sync', ['changes' => ['entries' => [$e2]]], $this->h($admin))->assertOk();
+        $push($S(['id' => $id(), 'entry_ids' => [$e2['id']], 'amount' => 250]));
+        $this->assertSame(2, \DB::table('settlements')->count());
+        $push($S(['id' => $id(), 'entry_ids' => [$e2['id']], 'adjust' => 0, 'amount' => 200]));
+        $this->assertSame(3, \DB::table('settlements')->count());
+    }
+
     public function test_profile_pictures_driver_photos_and_nid_scans(): void
     {
         \Illuminate\Support\Facades\Storage::fake('local');

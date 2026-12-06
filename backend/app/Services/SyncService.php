@@ -317,7 +317,7 @@ class SyncService
         // the invoice itself: owner side only, and only until the garage has paid
         if ($ownerSide && (! $old->paid || $self)) {
             $changed = false;
-            foreach (['owner_id', 'rickshaw_id', 'from_date', 'to_date', 'amount', 'entry_ids'] as $k) {
+            foreach (['owner_id', 'rickshaw_id', 'from_date', 'to_date', 'amount', 'entry_ids', 'adjust'] as $k) {
                 if ($this->differs($old->$k, $data[$k] ?? null, $fields[$k][0])) {
                     $changed = true;
                 }
@@ -325,7 +325,7 @@ class SyncService
             if ($changed && ! $this->settlementValid($garageId, $data, $owner, $old->id, false)) {
                 return null;
             }
-            foreach (['owner_id', 'rickshaw_id', 'from_date', 'to_date', 'amount', 'entry_ids', 'note'] as $k) {
+            foreach (['owner_id', 'rickshaw_id', 'from_date', 'to_date', 'amount', 'entry_ids', 'adjust', 'note'] as $k) {
                 $out[$k] = $data[$k] ?? null;
             }
         }
@@ -377,10 +377,19 @@ class SyncService
             return false;
         }
 
+        // a carried-over difference must exist: older-format invoices that were off, not yet carried by another invoice
+        $adjust = (float) ($d['adjust'] ?? 0);
+        if (abs($adjust) > 0.0001) {
+            $owed = $this->legacyOutstanding($garageId, $d['owner_id'], $exceptId);
+            if ($adjust * $owed <= 0 || abs($adjust) > abs($owed) + 0.011) {
+                return false;
+            }
+        }
+
         // the entries it bills must be this owner's, not billed twice, and add up to the amount
         $ids = json_decode((string) ($d['entry_ids'] ?? ''), true) ?: [];
         if (! $ids) {
-            return ! $isNew;
+            return abs($adjust) > 0.0001 ? abs((float) $d['amount'] - $adjust) <= 0.011 : ! $isNew;
         }
         $found = 0;
         $sum = 0.0;
@@ -392,7 +401,7 @@ class SyncService
             $found += (int) $row->n;
             $sum += (float) $row->s;
         }
-        if ($found !== count($ids) || abs($sum - (float) $d['amount']) > 0.011) {
+        if ($found !== count($ids) || abs($sum + $adjust - (float) $d['amount']) > 0.011) {
             return false;
         }
         $wanted = array_flip($ids);
@@ -406,6 +415,29 @@ class SyncService
             }
         }
         return true;
+    }
+
+    /**
+     * What older-format invoices (no entry list) got wrong: the net of their date range today minus what they billed,
+     * less what later invoices have already carried over. Positive = still owed to the owner.
+     */
+    private function legacyOutstanding(int $garageId, string $ownerId, ?string $exceptId): float
+    {
+        $off = 0.0;
+        $rows = DB::table('settlements')->where('garage_id', $garageId)->where('owner_id', $ownerId)->where('deleted', 0)
+            ->when($exceptId, fn ($q) => $q->where('id', '!=', $exceptId))->get();
+        foreach ($rows as $s) {
+            if ($s->entry_ids === null) {
+                $net = DB::table('entries as e')->leftJoin('rickshaws as r', 'r.id', '=', 'e.rickshaw_id')
+                    ->where('e.garage_id', $garageId)->where('e.deleted', 0)->whereBetween('e.entry_date', [$s->from_date, $s->to_date])
+                    ->when($s->rickshaw_id, fn ($q) => $q->where('e.rickshaw_id', $s->rickshaw_id))
+                    ->whereRaw('coalesce(e.owner_id, r.owner_id) = ?', [$ownerId])
+                    ->sum(DB::raw('coalesce(e.deposit,0) - coalesce(e.garage_charge,0) - coalesce(e.expense,0) - coalesce(e.due,0)'));
+                $off += (float) $net - (float) $s->amount;
+            }
+            $off -= (float) $s->adjust;
+        }
+        return round($off, 2);
     }
 
     /** Entries billed by an invoice of a real (not the admin's own) owner are frozen, so the invoice always adds up. */
@@ -440,7 +472,7 @@ class SyncService
             return $old !== $new;
         }
         return match ($type) {
-            'dec' => abs((float) $old - (float) $new) > 0.0001,
+            'dec', 'sdec' => abs((float) $old - (float) $new) > 0.0001,
             'bool' => (int) $old !== (int) $new,
             default => (string) $old !== (string) $new,
         };

@@ -230,6 +230,26 @@
 
   function sumNet(list) { return Math.round(list.reduce(function (a, e) { return a + net(e); }, 0) * 100) / 100; }
 
+  /**
+   * What invoices written by the older app (no entry list) got wrong: the net of their dates today minus what they billed,
+   * less what later invoices already carried over. Positive = still owed to the owner, negative = overpaid.
+   */
+  function legacyDiff(ownerId, except) {
+    var off = 0;
+    D.list('settlements').forEach(function (s) {
+      if (s.owner_id !== ownerId || s.id === except) return;
+      if (!s.entry_ids) {
+        var sum = 0;
+        D.list('entries').forEach(function (e) {
+          if (entryOwner(e) === ownerId && e.entry_date >= s.from_date && e.entry_date <= s.to_date && (!s.rickshaw_id || s.rickshaw_id === e.rickshaw_id)) sum += net(e);
+        });
+        off += sum - num(s.amount);
+      }
+      off -= num(s.adjust);
+    });
+    return Math.round(off * 100) / 100;
+  }
+
   /** Unsettled days from before a date: late entries and anything never settled. */
   function unsettledBefore(ownerId, rickshawId, date, except) { return unsettled(ownerId, rickshawId, '0000-01-01', U.addDays(date, -1), except); }
 
@@ -244,7 +264,7 @@
 
   RM.biz = {
     entryOwner: entryOwner, settleState: settleState, settlementFor: settlementFor, entryLocked: entryLocked, settledRangeFor: settledRangeFor,
-    unsettled: unsettled, unsettledBefore: unsettledBefore, lateEntries: lateEntries, sumNet: sumNet,
+    legacyDiff: legacyDiff, unsettled: unsettled, unsettledBefore: unsettledBefore, lateEntries: lateEntries, sumNet: sumNet,
     rickshaws: rickshaws, assignmentOn: assignmentOn, driverOn: driverOn, statusOn: statusOn,
     expectedRent: expectedRent, net: net, totals: totals, entriesOn: entriesOn, entryFor: entryFor, overlap: overlap,
     driverBusy: driverBusy, summarize: summarize, num: num,

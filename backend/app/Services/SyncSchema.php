@@ -75,6 +75,7 @@ class SyncSchema
                     'paid' => ['bool'], 'paid_by' => ['str', 100], 'pay_note' => ['text'],
                     'confirmed' => ['bool'], 'ack_name' => ['str', 100], 'note' => ['text'],
                     'entry_ids' => ['ids'], // the entries this payment settled
+                    'adjust' => ['sdec'],   // difference carried over from an older-format invoice (+ owed, - overpaid)
                 ],
                 'required' => ['owner_id', 'from_date', 'to_date', 'amount', 'by'],
                 'perm' => ['admin' => 'cud', 'manager' => 'cud', 'owner' => 'cud', 'partner' => ''],
@@ -120,6 +121,11 @@ class SyncSchema
                     return [false, null];
                 }
                 return [true, max(0, min(99999999.99, round((float) $v, 2)))];
+            case 'sdec':
+                if (! is_numeric($v)) {
+                    return [false, null];
+                }
+                return [true, max(-99999999.99, min(99999999.99, round((float) $v, 2)))];
             case 'ids':
                 $list = is_array($v) ? $v : json_decode((string) $v, true);
                 if (! is_array($list) || count($list) > 6000) {
@@ -162,7 +168,7 @@ class SyncSchema
             $v = $row[$name] ?? null;
             if ($v !== null) {
                 $v = match ($def[0]) {
-                    'dec' => (float) $v,
+                    'dec', 'sdec' => (float) $v,
                     'ids' => json_decode((string) $v, true) ?: [],
                     'bool' => (bool) $v,
                     default => (string) $v,
