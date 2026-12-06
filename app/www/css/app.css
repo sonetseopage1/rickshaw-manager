@@ -430,3 +430,9 @@ h1, h2, h3, h4 { margin: 0; }
 .pdf-actions { flex-direction: column; } .pdf-actions .btn { width: 100%; }
 
 .before-box { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; margin: 0 0 12px; border-radius: 12px; background: var(--mnt-tint); border: 1px solid var(--line); font-size: 13.5px; }
+
+.sbadge.paid { background: var(--occ-bg); color: var(--occ); }
+.inv-total { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 14px; margin: 4px 0 12px; border-radius: 14px; background: var(--soft); }
+.inv-total b { font-size: 22px; color: var(--c-net); }
+.inv-list { max-height: 240px; overflow: auto; margin: 6px 0 12px; border: 1px solid var(--line); border-radius: 12px; }
+.inv-row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 14px; } .inv-row:last-child { border-bottom: 0; }

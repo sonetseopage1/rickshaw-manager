@@ -28,9 +28,13 @@
         garage: function () { return RM.state.session.garage; },
         /** Payments written by the other side that still wait for this side's acknowledgement. */
         waiting: function () {
-          var side = RM.mySide(), n = 0;
+          var owner = RM.isOwnerRole(), n = 0;
           if (!RM.can('settlements', 'update')) return 0;
-          D.list('settlements').forEach(function (s) { if (!s.confirmed && s.by !== side) { var o = D.get('owners', s.owner_id); if (!(o && o.is_self)) n++; } });
+          D.list('settlements').forEach(function (s) {
+            var o = D.get('owners', s.owner_id);
+            if (o && o.is_self) return;
+            if (owner ? (s.paid && !s.confirmed) : (!s.paid && !s.confirmed)) n++;
+          });
           return n;
         },
         items: function () {

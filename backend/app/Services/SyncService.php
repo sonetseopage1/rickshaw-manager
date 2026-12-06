@@ -264,12 +264,12 @@ class SyncService
     }
 
     /**
-     * Who may do what with a payment to an owner.
-     *  - Either side writes it down (`by`); the other side acknowledges it (`confirmed`).
-     *  - Only the side that wrote it may change its content or delete it, and only until the other side has acknowledged it.
-     *    The other side may only acknowledge. An acknowledged payment is final.
-     *    (A self-owner row has no second party, so it stays editable.)
-     *  - An admin recording for their own owner row (is_self) is both sides, so it is acknowledged at once.
+     * An invoice from a rickshaw owner (a date range, one rickshaw or all) that the garage pays.
+     *  1. The OWNER creates it. The amount is the net of the listed day entries; it can be changed or deleted until it is paid.
+     *  2. The GARAGE (admin/manager) marks it paid. Until the owner confirms, the payment can be withdrawn.
+     *  3. The OWNER confirms the money arrived. From then on it is final, and the listed entries get their tick.
+     * The garage never creates or confirms invoices. An admin's own owner row (is_self) has no second party:
+     * it is paid and confirmed at once and stays editable.
      * Returns the data to store, or null when refused.
      */
     private function settlementRules(User $user, int $garageId, ?object $old, array $data, bool $deleted): ?array
@@ -279,79 +279,90 @@ class SyncService
             return null;
         }
         $owner = fn (?string $id) => $id ? DB::table('owners')->where('garage_id', $garageId)->where('id', $id)->where('deleted', 0)->first() : null;
-        $content = ['owner_id', 'rickshaw_id', 'from_date', 'to_date', 'paid_date', 'amount', 'entry_ids'];
+        $fields = SyncSchema::tables()['settlements']['fields'];
 
-        // the owner row the payment is for
         $ownerId = $old ? $old->owner_id : $data['owner_id'];
         if ($role === 'owner' && $ownerId !== strtolower((string) $user->owner_ref)) {
             return null;
         }
         $self = (bool) ($owner($ownerId)->is_self ?? false);
+        $ownerSide = $role === 'owner' || ($role === 'admin' && $self);
+        $garageSide = in_array($role, ['admin', 'manager'], true);
+        $today = now()->toDateString();
 
         if (! $old) {
-            $by = match (true) {
-                $role === 'owner' => 'owner',
-                $role === 'admin' && $data['by'] === 'owner' && $self => 'owner',
-                default => 'garage',
-            };
-            if ($role === 'owner' && $data['owner_id'] !== strtolower((string) $user->owner_ref)) {
+            if (! $ownerSide || ! $this->settlementValid($garageId, $data, $owner, null, true)) {
                 return null;
             }
-            if (! $this->settlementValid($garageId, $data, $owner, null)) {
-                return null;
-            }
-            $data['by'] = $by;
+            $data['by'] = 'owner';
+            $data['paid'] = $self ? 1 : 0;
+            $data['paid_by'] = $self ? $user->name : null;
+            $data['paid_date'] = $self ? ($data['paid_date'] ?? $today) : null;
+            $data['pay_note'] = null;
             $data['confirmed'] = $self ? 1 : 0;
             $data['ack_name'] = $self ? $user->name : null;
             return $data;
         }
 
-        // Once the other side has acknowledged it, the payment is final: no edits, no delete, no withdrawing.
         if ($old->confirmed && ! $self) {
-            return null;
+            return null; // final
         }
-
-        $by = $old->by;
-        $creator = ($by === 'garage' && in_array($role, ['admin', 'manager'], true))
-            || ($by === 'owner' && ($role === 'owner' || ($role === 'admin' && $self)));
-        $other = ! $creator || ($role === 'admin' && $self);
-
         if ($deleted) {
-            return ($role === 'admin' || $creator) ? $data : null;
+            return ($role === 'admin' || ($role === 'owner' && ! $old->paid)) ? $data : null;
         }
 
-        $changed = false;
-        foreach ($content as $k) {
-            if ($this->differs($old->$k, $data[$k] ?? null, SyncSchema::tables()['settlements']['fields'][$k][0])) {
-                $changed = true;
+        $out = array_intersect_key((array) $old, $fields);
+        $out['by'] = 'owner';
+
+        // the invoice itself: owner side only, and only until the garage has paid
+        if ($ownerSide && (! $old->paid || $self)) {
+            $changed = false;
+            foreach (['owner_id', 'rickshaw_id', 'from_date', 'to_date', 'amount', 'entry_ids'] as $k) {
+                if ($this->differs($old->$k, $data[$k] ?? null, $fields[$k][0])) {
+                    $changed = true;
+                }
+            }
+            if ($changed && ! $this->settlementValid($garageId, $data, $owner, $old->id, false)) {
+                return null;
+            }
+            foreach (['owner_id', 'rickshaw_id', 'from_date', 'to_date', 'amount', 'entry_ids', 'note'] as $k) {
+                $out[$k] = $data[$k] ?? null;
             }
         }
 
-        $keep = array_intersect_key((array) $old, SyncSchema::tables()['settlements']['fields']);
-        if (! $creator) {
-            $data = array_merge($keep, ['confirmed' => $data['confirmed'], 'ack_name' => $data['ack_name']]);
-        } elseif ($changed && ! $this->settlementValid($garageId, $data, $owner, $old->id)) {
-            return null;
-        }
-        $data['by'] = $by;
-
-        if ($changed && $creator) {
-            $data['confirmed'] = $self ? 1 : 0;
-            $data['ack_name'] = $self ? $user->name : null;
-        } elseif ((int) $data['confirmed'] !== (int) $old->confirmed) {
-            if ($other) {
-                $data['ack_name'] = $data['confirmed'] ? $user->name : null;
-            } else {
-                $data['confirmed'] = $old->confirmed;
-                $data['ack_name'] = $old->ack_name;
+        // the payment: garage side, until the owner has confirmed
+        if ($garageSide && ! $self) {
+            $wants = (int) $data['paid'];
+            if ($wants && ! $old->paid) {
+                $out['paid'] = 1;
+                $out['paid_by'] = $user->name;
+                $out['paid_date'] = $data['paid_date'] ?: $today;
+                $out['pay_note'] = $data['pay_note'];
+            } elseif (! $wants && $old->paid) {
+                $out['paid'] = 0;
+                $out['paid_by'] = $out['paid_date'] = $out['pay_note'] = null;
+            } elseif ($old->paid) {
+                $out['paid_date'] = $data['paid_date'] ?: $old->paid_date;
+                $out['pay_note'] = $data['pay_note'];
             }
-        } else {
-            $data['ack_name'] = $old->ack_name;
         }
-        return $data;
+
+        // the receipt: the real owner, only after the garage has paid
+        if ($role === 'owner' && $old->paid && ! $old->confirmed && (int) $data['confirmed']) {
+            $out['confirmed'] = 1;
+            $out['ack_name'] = $user->name;
+        }
+
+        if ($self) {
+            $out['paid'] = $out['confirmed'] = 1;
+            $out['paid_by'] = $out['paid_by'] ?: $user->name;
+            $out['paid_date'] = $out['paid_date'] ?: $today;
+            $out['ack_name'] = $user->name;
+        }
+        return $out;
     }
 
-    private function settlementValid(int $garageId, array $d, callable $owner, ?string $exceptId): bool
+    private function settlementValid(int $garageId, array $d, callable $owner, ?string $exceptId, bool $isNew): bool
     {
         if (! $owner($d['owner_id']) || $d['from_date'] > $d['to_date']) {
             return false;
@@ -360,18 +371,22 @@ class SyncService
             return false;
         }
 
-        // the entries it settles must be this owner's, and not already settled by another payment
-        $ids = json_decode((string) ($d['entry_ids'] ?? ''), true);
+        // the entries it bills must be this owner's, not billed twice, and add up to the amount
+        $ids = json_decode((string) ($d['entry_ids'] ?? ''), true) ?: [];
         if (! $ids) {
-            return true;
+            return ! $isNew;
         }
         $found = 0;
+        $sum = 0.0;
         foreach (array_chunk($ids, 500) as $chunk) {
-            $found += DB::table('entries as e')->leftJoin('rickshaws as r', 'r.id', '=', 'e.rickshaw_id')
+            $row = DB::table('entries as e')->leftJoin('rickshaws as r', 'r.id', '=', 'e.rickshaw_id')
                 ->where('e.garage_id', $garageId)->where('e.deleted', 0)->whereIn('e.id', $chunk)
-                ->whereRaw('coalesce(e.owner_id, r.owner_id) = ?', [$d['owner_id']])->count();
+                ->whereRaw('coalesce(e.owner_id, r.owner_id) = ?', [$d['owner_id']])
+                ->selectRaw('count(*) n, coalesce(sum(coalesce(e.deposit,0) - coalesce(e.garage_charge,0) - coalesce(e.expense,0) - coalesce(e.due,0)),0) s')->first();
+            $found += (int) $row->n;
+            $sum += (float) $row->s;
         }
-        if ($found !== count($ids)) {
+        if ($found !== count($ids) || abs($sum - (float) $d['amount']) > 0.011) {
             return false;
         }
         $wanted = array_flip($ids);
@@ -387,13 +402,13 @@ class SyncService
         return true;
     }
 
-    /** Entries listed by an acknowledged payment of a real (not the admin's own) owner. */
+    /** Entries billed by an invoice of a real (not the admin's own) owner are frozen, so the invoice always adds up. */
     private function entryLocked(int $garageId, string $id): bool
     {
         if (! isset($this->lockedEntries[$garageId])) {
             $set = [];
             DB::table('settlements as s')->join('owners as o', 'o.id', '=', 's.owner_id')
-                ->where('s.garage_id', $garageId)->where('s.deleted', 0)->where('s.confirmed', 1)->where('o.is_self', 0)->whereNotNull('s.entry_ids')
+                ->where('s.garage_id', $garageId)->where('s.deleted', 0)->where('o.is_self', 0)->whereNotNull('s.entry_ids')
                 ->pluck('s.entry_ids')->each(function ($json) use (&$set) {
                     foreach (json_decode($json, true) ?: [] as $eid) {
                         $set[$eid] = true;

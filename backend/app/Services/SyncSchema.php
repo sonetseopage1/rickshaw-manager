@@ -67,15 +67,16 @@ class SyncSchema
                 'required' => ['category', 'amount', 'expense_date'],
                 'perm' => ['admin' => 'cud', 'manager' => 'cud', 'owner' => '', 'partner' => ''],
             ],
-            // Money handed to an owner. Both sides may write; SyncService::settlementRules decides who may do what.
+            // An owner's invoice for a date range, paid by the garage and confirmed by the owner; SyncService::settlementRules decides who may do what.
             'settlements' => [
                 'fields' => [
                     'owner_id' => ['uuid'], 'rickshaw_id' => ['uuid'], 'from_date' => ['date'], 'to_date' => ['date'],
                     'paid_date' => ['date'], 'amount' => ['dec'], 'by' => ['enum', self::SIDES],
+                    'paid' => ['bool'], 'paid_by' => ['str', 100], 'pay_note' => ['text'],
                     'confirmed' => ['bool'], 'ack_name' => ['str', 100], 'note' => ['text'],
                     'entry_ids' => ['ids'], // the entries this payment settled
                 ],
-                'required' => ['owner_id', 'from_date', 'to_date', 'paid_date', 'amount', 'by'],
+                'required' => ['owner_id', 'from_date', 'to_date', 'amount', 'by'],
                 'perm' => ['admin' => 'cud', 'manager' => 'cud', 'owner' => 'cud', 'partner' => ''],
             ],
         ];

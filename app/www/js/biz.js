@@ -201,10 +201,10 @@
     return pending;
   }
 
-  /** Final: an acknowledged payment of a real owner (the admin's own rows have no second party) settled this day. */
+  /** Billed by an invoice of a real owner (the admin's own rows have no second party): frozen so the invoice always adds up. */
   function entryLocked(e) {
     if (!e || !e.id) return false;
-    return (settleIndex().by[e.id] || []).some(function (s) { return s.confirmed && !isSelfOwner(s.owner_id); });
+    return (settleIndex().by[e.id] || []).some(function (s) { return !isSelfOwner(s.owner_id); });
   }
 
   /** A payment that already covers this rickshaw/day by its dates but does not list an entry for it. */
