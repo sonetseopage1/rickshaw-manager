@@ -248,7 +248,19 @@
           var r = this.range, ok = this.ownerKey;
           return D.list('settlements').filter(function (s) {
             return s.from_date <= r[1] && s.to_date >= r[0] && (!ok || s.owner_id === ok);
-          }).sort(function (a, b) { return b.updated_at - a.updated_at; });
+          }).sort(function (a, b) { return b.to_date.localeCompare(a.to_date) || b.from_date.localeCompare(a.from_date) || b.updated_at - a.updated_at; });
+        },
+        /** Everything owed up to the last entry, against everything invoiced so far, whatever the period filter says. */
+        overall: function () {
+          var ok = this.ownerKey, last = '', total = 0, invoiced = 0;
+          D.list('entries').forEach(function (e) {
+            if (ok && B.entryOwner(e) !== ok) return;
+            if (!B.num(e.deposit) && B.net(e) === 0) return;
+            total += B.net(e);
+            if (e.entry_date > last) last = e.entry_date;
+          });
+          D.list('settlements').forEach(function (s) { if (!ok || s.owner_id === ok) invoiced += B.num(s.amount); });
+          return { last: last, total: Math.round(total * 100) / 100, invoiced: Math.round(invoiced * 100) / 100, diff: Math.round((total - invoiced) * 100) / 100 };
         },
         /** What waits for this side: the garage has invoices to pay, the owner has payments to confirm. */
         todo: function () {
@@ -347,6 +359,10 @@
         '<div><span>{{ $t(\'settle.received\') }}</span><b class="c-dep">{{ $m(sums.ok) }}</b></div>' +
         '<div><span>{{ $t(\'settle.waiting\') }}</span><b class="c-due">{{ $m(sums.wait) }}</b></div>' +
         '<div><span>{{ $t(\'settle.unpaid\') }}</span><b class="c-exp">{{ $m(sums.no) }}</b></div></div>' +
+        '<div v-if="overall.last" class="card overall"><div class="pl"><span>{{ $t(\'settle.lastEntry\') }}</span><b>{{ $d(overall.last) }}</b></div>' +
+        '<div class="pl"><span>{{ $t(\'settle.allDue\') }}</span><b class="c-net">{{ $m(overall.total) }}</b></div>' +
+        '<div class="pl"><span>{{ $t(\'settle.invoicedTotal\') }}</span><b class="c-dep">{{ $m(overall.invoiced) }}</b></div>' +
+        '<div class="pl total"><span>{{ $t(\'settle.diff\') }}</span><b :class="overall.diff > 0 ? \'c-exp\' : \'c-dep\'">{{ $m(overall.diff) }}</b></div></div>' +
         '<p v-if="todo.n" class="note warn"><ic name="alert" :size="16"/><span>{{ $t(staff ? \'settle.todoGarage\' : \'settle.todoOwner\') }}: {{ $n(todo.n) }} · {{ $m(todo.v) }}</span></p>' +
         '<p v-if="late.length" class="note warn"><ic name="alert" :size="16"/><span>{{ $t(\'settle.lateNote\') }}: <b v-for="(a, i) in late" :key="a.id"><template v-if="i">, </template><template v-if="staff">{{ a.name }}: </template>{{ $n(a.n) }} {{ $t(\'settle.beforeCount\') }} · {{ $m(a.v) }}</b> — {{ $t(\'settle.lateNext\') }}</span></p>' +
 
