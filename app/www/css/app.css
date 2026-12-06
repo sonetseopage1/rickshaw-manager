@@ -423,7 +423,10 @@ h1, h2, h3, h4 { margin: 0; }
 .mi-badge { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--bad); color: #fff; font-size: 12px; text-align: center; }
 .ack-btn { margin-top: 6px; align-self: flex-start; white-space: nowrap; }
 .suggest-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -2px 0 10px; font-size: 13.5px; }
+.adj-chk { display: inline-flex; align-items: center; gap: 6px; } .adj-chk input { width: auto; }
 .paid-line { margin: -2px 2px 8px; }
 
 .pdf-wrap { display: inline-flex; } .pdf-row { display: flex; justify-content: flex-end; margin: 0 0 8px; }
 .pdf-actions { flex-direction: column; } .pdf-actions .btn { width: 100%; }
+
+.before-box { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; margin: 0 0 12px; border-radius: 12px; background: var(--mnt-tint); border: 1px solid var(--line); font-size: 13.5px; }

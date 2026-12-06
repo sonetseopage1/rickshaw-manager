@@ -49,7 +49,7 @@
             tables: [{ cols: [{ h: t('pdf.driver'), w: 1.6, bold: true }, { h: t('pdf.date'), w: 1.2 }, { h: t('pdf.rickshaw'), w: 1 }, { h: t('home.due'), w: 1.1, align: 'r' }], rows: rows, foot: [t('pdf.total'), '', '', m(this.total)] }],
           };
         },
-        edit: function (e) { if (RM.can('entries', 'update')) this.sheet = e; },
+        edit: function (e) { if (RM.can('entries', 'update') && !B.entryLocked(e)) this.sheet = e; else if (B.entryLocked(e)) RM.toast(RM.t('settle.entryLocked'), 'err'); },
       },
       template: '<div class="page">' +
         '<div class="hero small"><div class="hero-main"><span>{{ $t(\'dues.total\') }}</span><b>{{ $m(total) }}</b></div>' +

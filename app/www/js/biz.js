@@ -153,65 +153,98 @@
     };
   }
 
-  /* ---------- payments to rickshaw owners ("settlements") ---------- */
+  /* ---------- payments to rickshaw owners ("settlements") ----------
+   * A payment lists the exact day entries it settled (entry_ids). Entries added afterwards inside the same dates
+   * are not part of it: they get no tick until a later payment takes them along. Older payments without a list
+   * fall back to "every day in the date range". */
 
   function entryOwner(e) {
     var rk = D.get('rickshaws', e.rickshaw_id);
     return e.owner_id || (rk && rk.owner_id) || '';
   }
 
+  function isSelfOwner(id) { var o = id ? D.get('owners', id) : null; return !!(o && o.is_self); }
+
+  function inRange(s, e) {
+    return s.from_date <= e.entry_date && e.entry_date <= s.to_date && (!s.rickshaw_id || s.rickshaw_id === e.rickshaw_id);
+  }
+
+  /** entry id -> the payments that list it; owner -> older payments that only know a date range. */
   function settleIndex() {
     return D.memo('settleIdx', ['settlements'], function () {
-      var idx = {};
-      D.list('settlements').forEach(function (s) { (idx[s.owner_id] = idx[s.owner_id] || []).push(s); });
-      return idx;
+      var by = {}, legacy = {};
+      D.list('settlements').forEach(function (s) {
+        if (s.entry_ids) s.entry_ids.forEach(function (id) { (by[id] = by[id] || []).push(s); });
+        else (legacy[s.owner_id] = legacy[s.owner_id] || []).push(s);
+      });
+      return { by: by, legacy: legacy };
     });
   }
 
-  /** Does this payment cover that rickshaw's day? */
-  function covers(s, rid, date) {
-    return s.from_date <= date && date <= s.to_date && (!s.rickshaw_id || s.rickshaw_id === rid);
+  function settlementsOf(e, except) {
+    var ix = settleIndex(), out = [];
+    (ix.by[e.id] || []).forEach(function (s) { if (s.id !== except) out.push(s); });
+    (ix.legacy[entryOwner(e)] || []).forEach(function (s) { if (s.id !== except && inRange(s, e)) out.push(s); });
+    return out;
   }
 
-  /** 'ok' = owner has the money (acknowledged), 'pending' = written down, waiting for the other side, '' = nothing yet. */
+  /** 'ok' = acknowledged by the other side, 'pending' = written down and waiting, '' = not settled. */
   function settleState(e, except) {
-    var list = settleIndex()[entryOwner(e)];
-    if (!list) return '';
-    var st = '';
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].id === except || !covers(list[i], e.rickshaw_id, e.entry_date)) continue;
-      if (list[i].confirmed) return 'ok';
-      st = 'pending';
-    }
+    var list = settlementsOf(e, except), st = '';
+    for (var i = 0; i < list.length; i++) { if (list[i].confirmed) return 'ok'; st = 'pending'; }
     return st;
   }
 
-  /** The payment that makes this day count as received (or waits to), for the "who/when" line. */
   function settlementFor(e) {
-    var list = settleIndex()[entryOwner(e)] || [], pending = null;
-    for (var i = 0; i < list.length; i++) {
-      if (!covers(list[i], e.rickshaw_id, e.entry_date)) continue;
-      if (list[i].confirmed) return list[i];
-      pending = pending || list[i];
-    }
+    var list = settlementsOf(e), pending = null;
+    for (var i = 0; i < list.length; i++) { if (list[i].confirmed) return list[i]; pending = pending || list[i]; }
     return pending;
   }
 
-  /** What the owner should get for the days in a range that no payment covers yet. */
-  function unsettledNet(ownerId, rickshawId, from, to, except) {
-    var sum = 0, days = 0;
-    D.list('entries').forEach(function (e) {
-      if (e.entry_date < from || e.entry_date > to) return;
-      if (rickshawId && e.rickshaw_id !== rickshawId) return;
-      if (entryOwner(e) !== ownerId || settleState(e, except)) return;
-      var n = net(e);
-      if (n !== 0) { sum += n; days++; }
+  /** Final: an acknowledged payment of a real owner (the admin's own rows have no second party) settled this day. */
+  function entryLocked(e) {
+    if (!e || !e.id) return false;
+    return (settleIndex().by[e.id] || []).some(function (s) { return s.confirmed && !isSelfOwner(s.owner_id); });
+  }
+
+  /** A payment that already covers this rickshaw/day by its dates but does not list an entry for it. */
+  function settledRangeFor(rickshawId, date) {
+    var rk = D.get('rickshaws', rickshawId), owner = rk && rk.owner_id;
+    if (!owner) return null;
+    var hit = null;
+    D.list('settlements').forEach(function (s) {
+      if (!hit && s.entry_ids && s.owner_id === owner && date >= s.from_date && date <= s.to_date && (!s.rickshaw_id || s.rickshaw_id === rickshawId)) hit = s;
     });
-    return { net: sum, days: days };
+    return hit;
+  }
+
+  function worthy(e) { return num(e.deposit) > 0 || net(e) !== 0; }
+
+  /** An owner's entries (optionally one rickshaw) between two dates that no payment settles yet. */
+  function unsettled(ownerId, rickshawId, from, to, except) {
+    return D.list('entries').filter(function (e) {
+      return e.entry_date >= from && e.entry_date <= to && (!rickshawId || e.rickshaw_id === rickshawId)
+        && entryOwner(e) === ownerId && worthy(e) && !settleState(e, except);
+    });
+  }
+
+  function sumNet(list) { return Math.round(list.reduce(function (a, e) { return a + net(e); }, 0) * 100) / 100; }
+
+  /** Unsettled days from before a date: late entries and anything never settled. */
+  function unsettledBefore(ownerId, rickshawId, date, except) { return unsettled(ownerId, rickshawId, '0000-01-01', U.addDays(date, -1), except); }
+
+  /** Entries added to days an earlier payment already covers: they wait, unticked, for the next payment. */
+  function lateEntries(ownerId) {
+    var mine = D.list('settlements').filter(function (s) { return s.owner_id === ownerId && s.entry_ids; });
+    if (!mine.length) return [];
+    return D.list('entries').filter(function (e) {
+      return entryOwner(e) === ownerId && worthy(e) && !settleState(e) && mine.some(function (s) { return inRange(s, e); });
+    });
   }
 
   RM.biz = {
-    entryOwner: entryOwner, settleState: settleState, settlementFor: settlementFor, unsettledNet: unsettledNet,
+    entryOwner: entryOwner, settleState: settleState, settlementFor: settlementFor, entryLocked: entryLocked, settledRangeFor: settledRangeFor,
+    unsettled: unsettled, unsettledBefore: unsettledBefore, lateEntries: lateEntries, sumNet: sumNet,
     rickshaws: rickshaws, assignmentOn: assignmentOn, driverOn: driverOn, statusOn: statusOn,
     expectedRent: expectedRent, net: net, totals: totals, entriesOn: entriesOn, entryFor: entryFor, overlap: overlap,
     driverBusy: driverBusy, summarize: summarize, num: num,

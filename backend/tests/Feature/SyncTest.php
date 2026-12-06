@@ -306,6 +306,59 @@ class SyncTest extends TestCase
         $this->assertSame(1, (int) $row($z['id'])->deleted);
     }
 
+    public function test_settled_entries_are_locked_and_late_entries_stay_unticked(): void
+    {
+        [$admin] = $this->register();
+        $now = now()->getTimestampMs();
+        $id = fn () => (string) Str::uuid();
+        $oA = ['id' => $id(), 'updated_at' => $now, 'name' => 'Owner A'];
+        $oB = ['id' => $id(), 'updated_at' => $now, 'name' => 'Owner B'];
+        $rA = ['id' => $id(), 'updated_at' => $now, 'number' => 'A-1', 'owner_id' => $oA['id']];
+        $rB = ['id' => $id(), 'updated_at' => $now, 'number' => 'B-1', 'owner_id' => $oB['id']];
+        $E = fn ($r, $o, $d) => ['id' => $id(), 'updated_at' => $now, 'rickshaw_id' => $r['id'], 'owner_id' => $o['id'], 'entry_date' => $d, 'deposit' => 500, 'garage_charge' => 100];
+        $e1 = $E($rA, $oA, '2026-10-02'); $e2 = $E($rA, $oA, '2026-10-03'); $eB = $E($rB, $oB, '2026-10-02');
+        $this->postJson('/api/sync', ['changes' => ['owners' => [$oA, $oB], 'rickshaws' => [$rA, $rB], 'entries' => [$e1, $e2, $eB]]], $this->h($admin))->assertOk();
+        $this->postJson('/api/users', ['name' => 'Mr A', 'login' => 'lowner', 'password' => 'secret12', 'role' => 'owner', 'owner_ref' => $oA['id']], $this->h($admin))->assertCreated();
+        $owner = $this->postJson('/api/auth/login', ['login' => 'lowner', 'password' => 'secret12'])->json('token');
+
+        $S = ['id' => $id(), 'updated_at' => $now + 10, 'owner_id' => $oA['id'], 'from_date' => '2026-10-01', 'to_date' => '2026-10-10', 'paid_date' => '2026-10-11',
+            'amount' => 400, 'by' => 'garage', 'confirmed' => false, 'entry_ids' => [$e1['id']]];
+        $push = fn (string $tok, string $table, array $rows) => $this->postJson('/api/sync', ['changes' => [$table => $rows]], $this->h($tok))->assertOk();
+
+        // entries of another owner cannot be put into the payment
+        $push($admin, 'settlements', [array_merge($S, ['id' => $id(), 'entry_ids' => [$e1['id'], $eB['id']]])]);
+        $this->assertSame(0, \DB::table('settlements')->count());
+
+        $push($admin, 'settlements', [$S]);
+        $this->assertSame([$e1['id']], json_decode(\DB::table('settlements')->where('id', $S['id'])->value('entry_ids'), true));
+        // an entry cannot be settled twice
+        $push($admin, 'settlements', [array_merge($S, ['id' => $id(), 'entry_ids' => [$e1['id'], $e2['id']]])]);
+        $this->assertSame(1, \DB::table('settlements')->count());
+
+        // not acknowledged yet: still editable
+        $push($admin, 'entries', [array_merge($e1, ['deposit' => 520, 'updated_at' => $now + 20])]);
+        $this->assertEquals(520, \DB::table('entries')->where('id', $e1['id'])->value('deposit'));
+
+        $push($owner, 'settlements', [array_merge($S, ['confirmed' => true, 'updated_at' => $now + 30])]);
+        $this->assertSame(1, (int) \DB::table('settlements')->where('id', $S['id'])->value('confirmed'));
+
+        // acknowledged: the settled entry is final, the unsettled one in the same range is not
+        $push($admin, 'entries', [array_merge($e1, ['deposit' => 999, 'updated_at' => $now + 40])]);
+        $this->assertEquals(520, \DB::table('entries')->where('id', $e1['id'])->value('deposit'));
+        $push($admin, 'entries', [array_merge($e1, ['deleted' => true, 'updated_at' => $now + 50])]);
+        $this->assertSame(0, (int) \DB::table('entries')->where('id', $e1['id'])->value('deleted'));
+        $push($admin, 'entries', [array_merge($e2, ['deposit' => 450, 'updated_at' => $now + 60])]);
+        $this->assertEquals(450, \DB::table('entries')->where('id', $e2['id'])->value('deposit'));
+
+        // a late entry inside the settled range is allowed, and a later payment can take it
+        $late = $E($rA, $oA, '2026-10-05');
+        $push($admin, 'entries', [$late]);
+        $this->assertNotNull(\DB::table('entries')->where('id', $late['id'])->first());
+        $next = array_merge($S, ['id' => $id(), 'updated_at' => $now + 70, 'from_date' => '2026-10-11', 'to_date' => '2026-10-20', 'entry_ids' => [$late['id'], $e2['id']], 'amount' => 800]);
+        $push($admin, 'settlements', [$next]);
+        $this->assertSame(2, \DB::table('settlements')->count());
+    }
+
     public function test_profile_pictures_driver_photos_and_nid_scans(): void
     {
         \Illuminate\Support\Facades\Storage::fake('local');

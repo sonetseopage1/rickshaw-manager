@@ -13,6 +13,7 @@ class SyncService
     public const MAX_PUSH_ROWS = 400;
 
     private array $nameCache = [];
+    private array $lockedEntries = [];
 
     /**
      * Apply rows sent by a device.
@@ -51,6 +52,12 @@ class SyncService
 
                     $action = ! $existing ? 'create' : ($deleted && ! $existing->deleted ? 'delete' : 'update');
                     if (! SyncSchema::can($role, $table, $action)) {
+                        $this->refuse($table, $existing, $id, $overrides, $dropped);
+                        continue;
+                    }
+
+                    // A day entry that an acknowledged payment has settled is final.
+                    if ($table === 'entries' && $existing && $this->entryLocked((int) $garage->id, $id)) {
                         $this->refuse($table, $existing, $id, $overrides, $dropped);
                         continue;
                     }
@@ -272,7 +279,7 @@ class SyncService
             return null;
         }
         $owner = fn (?string $id) => $id ? DB::table('owners')->where('garage_id', $garageId)->where('id', $id)->where('deleted', 0)->first() : null;
-        $content = ['owner_id', 'rickshaw_id', 'from_date', 'to_date', 'paid_date', 'amount'];
+        $content = ['owner_id', 'rickshaw_id', 'from_date', 'to_date', 'paid_date', 'amount', 'entry_ids'];
 
         // the owner row the payment is for
         $ownerId = $old ? $old->owner_id : $data['owner_id'];
@@ -290,7 +297,7 @@ class SyncService
             if ($role === 'owner' && $data['owner_id'] !== strtolower((string) $user->owner_ref)) {
                 return null;
             }
-            if (! $this->settlementValid($garageId, $data, $owner)) {
+            if (! $this->settlementValid($garageId, $data, $owner, null)) {
                 return null;
             }
             $data['by'] = $by;
@@ -323,7 +330,7 @@ class SyncService
         $keep = array_intersect_key((array) $old, SyncSchema::tables()['settlements']['fields']);
         if (! $creator) {
             $data = array_merge($keep, ['confirmed' => $data['confirmed'], 'ack_name' => $data['ack_name']]);
-        } elseif ($changed && ! $this->settlementValid($garageId, $data, $owner)) {
+        } elseif ($changed && ! $this->settlementValid($garageId, $data, $owner, $old->id)) {
             return null;
         }
         $data['by'] = $by;
@@ -344,15 +351,57 @@ class SyncService
         return $data;
     }
 
-    private function settlementValid(int $garageId, array $d, callable $owner): bool
+    private function settlementValid(int $garageId, array $d, callable $owner, ?string $exceptId): bool
     {
         if (! $owner($d['owner_id']) || $d['from_date'] > $d['to_date']) {
             return false;
         }
-        if (! empty($d['rickshaw_id'])) {
-            return DB::table('rickshaws')->where('garage_id', $garageId)->where('id', $d['rickshaw_id'])->where('owner_id', $d['owner_id'])->exists();
+        if (! empty($d['rickshaw_id']) && ! DB::table('rickshaws')->where('garage_id', $garageId)->where('id', $d['rickshaw_id'])->where('owner_id', $d['owner_id'])->exists()) {
+            return false;
+        }
+
+        // the entries it settles must be this owner's, and not already settled by another payment
+        $ids = json_decode((string) ($d['entry_ids'] ?? ''), true);
+        if (! $ids) {
+            return true;
+        }
+        $found = 0;
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $found += DB::table('entries as e')->leftJoin('rickshaws as r', 'r.id', '=', 'e.rickshaw_id')
+                ->where('e.garage_id', $garageId)->where('e.deleted', 0)->whereIn('e.id', $chunk)
+                ->whereRaw('coalesce(e.owner_id, r.owner_id) = ?', [$d['owner_id']])->count();
+        }
+        if ($found !== count($ids)) {
+            return false;
+        }
+        $wanted = array_flip($ids);
+        $others = DB::table('settlements')->where('garage_id', $garageId)->where('deleted', 0)->whereNotNull('entry_ids')
+            ->when($exceptId, fn ($q) => $q->where('id', '!=', $exceptId))->pluck('entry_ids');
+        foreach ($others as $json) {
+            foreach (json_decode($json, true) ?: [] as $eid) {
+                if (isset($wanted[$eid])) {
+                    return false;
+                }
+            }
         }
         return true;
+    }
+
+    /** Entries listed by an acknowledged payment of a real (not the admin's own) owner. */
+    private function entryLocked(int $garageId, string $id): bool
+    {
+        if (! isset($this->lockedEntries[$garageId])) {
+            $set = [];
+            DB::table('settlements as s')->join('owners as o', 'o.id', '=', 's.owner_id')
+                ->where('s.garage_id', $garageId)->where('s.deleted', 0)->where('s.confirmed', 1)->where('o.is_self', 0)->whereNotNull('s.entry_ids')
+                ->pluck('s.entry_ids')->each(function ($json) use (&$set) {
+                    foreach (json_decode($json, true) ?: [] as $eid) {
+                        $set[$eid] = true;
+                    }
+                });
+            $this->lockedEntries[$garageId] = $set;
+        }
+        return isset($this->lockedEntries[$garageId][$id]);
     }
 
     private function refuse(string $table, ?object $existing, string $id, array &$overrides, array &$dropped): void

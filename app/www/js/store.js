@@ -11,7 +11,7 @@
     assignments: ['rickshaw_id', 'driver_id', 'start_date', 'end_date', 'expected_rent', 'note'],
     entries: ['rickshaw_id', 'driver_id', 'owner_id', 'entry_date', 'deposit', 'due', 'expense', 'expense_type', 'garage_charge', 'taken_time', 'deposit_time', 'note'],
     garage_expenses: ['category', 'amount', 'expense_date', 'note'],
-    settlements: ['owner_id', 'rickshaw_id', 'from_date', 'to_date', 'paid_date', 'amount', 'by', 'confirmed', 'ack_name', 'note'],
+    settlements: ['owner_id', 'rickshaw_id', 'from_date', 'to_date', 'paid_date', 'amount', 'by', 'confirmed', 'ack_name', 'note', 'entry_ids'],
   };
   // Mirrors the server (SyncSchema): c = create, u = update, d = delete.
   var PERM = {

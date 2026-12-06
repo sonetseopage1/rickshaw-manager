@@ -16,6 +16,7 @@
         net: function () { return B.net(this.e); },
         done: function () { return B.num(this.e.deposit) > 0; },
         paid: function () { return !!B.settleState(this.e); },
+        locked: function () { return B.entryLocked(this.e); },
       },
       template: '<sheet :title="rickshaw + \' · \' + $d(e.entry_date)" @close="$emit(\'close\')">' +
         '<div class="ev-top"><span class="tag" :class="done ? \'done\' : \'free\'">{{ done ? $t(\'home.s_done\') : $t(\'entryview.notDeposited\') }}</span></div>' +
@@ -34,6 +35,7 @@
         '<div class="pl total"><span>{{ $t(\'entry.net\') }}</span><b :class="{neg: net < 0}">{{ $m(net) }}</b></div>' +
         '<div v-if="paid" class="pl"><span>{{ $t(\'settle.tabPayments\') }}</span><settle-mark :entry="e"/></div></div>' +
 
+        '<p v-if="locked" class="note"><ic name="info" :size="16"/> {{ $t(\'settle.entryLocked\') }}</p>' +
         '<div v-if="e.taken_time" class="di-row"><span>{{ $t(\'entryview.out\') }}</span><b>{{ $time(e.taken_time) }}</b></div>' +
         '<div v-if="e.deposit_time" class="di-row"><span>{{ $t(\'entryview.in\') }}</span><b>{{ $time(e.deposit_time) }}</b></div>' +
         '<div v-if="e.note" class="ev-note"><small class="muted">{{ $t(\'entry.note\') }}</small><p>{{ e.note }}</p></div>' +

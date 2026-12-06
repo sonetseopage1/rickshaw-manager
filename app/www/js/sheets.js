@@ -72,6 +72,8 @@
           var other = B.entryFor(this.f.rickshaw_id, this.f.entry_date);
           return other && other.id !== self.entry.id ? other : null;
         },
+        /** Settled by an acknowledged payment to the owner: final. */
+        locked: function () { return !!this.target && B.entryLocked(this.target); },
         /** A cost (khoroch) must say why: the note becomes mandatory. */
         needNote: function () { return B.num(this.f.expense) > 0; },
         net: function () {
@@ -117,6 +119,7 @@
         fillExpected: function () { if (this.expected !== null) this.f.deposit = this.expected; },
         save: function () {
           if (this.saving) return; // a second tap must not save again
+          if (this.locked) { this.err = this.$t('settle.entryLocked'); return; }
           if (!this.f.rickshaw_id || !this.f.entry_date) { this.err = this.$t('entry.needRickshaw'); return; }
           if (this.dup) { this.err = this.$t('entry.dupBlock'); return; }
           if (this.needNote && !(this.f.note || '').trim()) { this.more = true; this.err = this.$t('entry.noteRequired'); return; }
@@ -130,6 +133,17 @@
           };
           // same id for the same rickshaw + day: saving twice updates, never duplicates
           row.id = this.target ? this.target.id : U.entryId(f.rickshaw_id, f.entry_date);
+          // a day an earlier payment already covers: this entry gets no tick until a later payment takes it
+          var covered = this.target ? null : B.settledRangeFor(f.rickshaw_id, f.entry_date);
+          if (!covered) return this.finish(row);
+          var self = this;
+          this.saving = true;
+          RM.confirm(this.$t('settle.lateAsk', { r: B.rickshawNumber(f.rickshaw_id), d: this.$d(f.entry_date), from: this.$d(covered.from_date), to: this.$d(covered.to_date) }), { ok: this.$t('settle.lateOk') }).then(function (ok) {
+            self.saving = false;
+            if (ok) self.finish(row);
+          });
+        },
+        finish: function (row) {
           this.saving = true;
           D.save('entries', row);
           RM.toast(this.$t('common.saved'), 'ok');
@@ -168,10 +182,11 @@
         '<fld :label="$t(\'entry.takenTime\')"><input type="time" v-model="f.taken_time"></fld>' +
         '<fld :label="$t(\'entry.depositTime\')"><input type="time" v-model="f.deposit_time"></fld></div>' +
         '<fld :label="$t(\'entry.note\')" :req="needNote" :hint="needNote ? $t(\'entry.noteWhy\') : \'\'"><textarea rows="2" v-model="f.note"></textarea></fld></div>' +
+        '<p v-if="locked" class="note warn"><ic name="alert" :size="16"/> {{ $t(\'settle.entryLocked\') }}</p>' +
         '<p v-if="err" class="form-err">{{ err }}</p>' +
         '<div class="sheet-actions">' +
-        '<button v-if="target && $can(\'entries\', \'delete\')" type="button" class="btn danger-o" @click="remove"><ic name="trash" :size="18"/></button>' +
-        '<button class="btn primary grow" type="submit" :disabled="saving"><ic name="check" :size="18"/> {{ $t(\'common.save\') }}</button>' +
+        '<button v-if="target && !locked && $can(\'entries\', \'delete\')" type="button" class="btn danger-o" @click="remove"><ic name="trash" :size="18"/></button>' +
+        '<button class="btn primary grow" type="submit" :disabled="saving || locked"><ic name="check" :size="18"/> {{ $t(\'common.save\') }}</button>' +
         '</div></form></sheet>',
     });
 

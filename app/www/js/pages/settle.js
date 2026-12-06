@@ -33,7 +33,7 @@
         var owner = it ? it.owner_id : (RM.isOwnerRole() ? (RM.myOwnerId() || '') : (this.owner || ''));
         var from = it ? it.from_date : (this.day || this.nextFrom(owner));
         return {
-          touched: !!it, err: '',
+          touched: !!it, err: '', withBefore: it ? this.hadBefore(it) : true,
           f: {
             owner_id: owner, rickshaw_id: it ? (it.rickshaw_id || '') : (this.rickshaw || ''),
             from_date: from, to_date: it ? it.to_date : (this.day || today),
@@ -60,11 +60,22 @@
           var o = this.f.owner_id;
           return D.list('rickshaws').filter(function (r) { return r.owner_id === o; }).sort(function (a, b) { return U.natural(a.number, b.number); });
         },
-        suggest: function () {
+        /** Unsettled days inside the chosen dates. */
+        inRangeList: function () {
           var f = this.f;
-          if (!f.owner_id || !f.from_date || !f.to_date || f.from_date > f.to_date) return { net: 0, days: 0 };
-          return B.unsettledNet(f.owner_id, f.rickshaw_id, f.from_date, f.to_date, this.item && this.item.id);
+          if (!f.owner_id || !f.from_date || !f.to_date || f.from_date > f.to_date) return [];
+          return B.unsettled(f.owner_id, f.rickshaw_id, f.from_date, f.to_date, this.item && this.item.id);
         },
+        suggest: function () { return { net: B.sumNet(this.inRangeList), days: this.inRangeList.length }; },
+        /** Earlier days still unsettled: entries given after an earlier payment, or never settled. */
+        beforeList: function () {
+          var f = this.f;
+          if (!f.owner_id || !f.from_date) return [];
+          return B.unsettledBefore(f.owner_id, f.rickshaw_id, f.from_date, this.item && this.item.id);
+        },
+        beforeNet: function () { return B.sumNet(this.beforeList); },
+        ids: function () { return this.inRangeList.concat(this.withBefore ? this.beforeList : []).map(function (e) { return e.id; }); },
+        suggestTotal: function () { return this.suggest.net + (this.withBefore ? this.beforeNet : 0); },
         status: function () {
           var s = this.item;
           if (!s) return '';
@@ -79,9 +90,13 @@
           if (!this.item && !this.day) this.f.from_date = this.nextFrom(this.f.owner_id);
           this.autofill();
         },
-        'f.rickshaw_id': 'autofill', 'f.from_date': 'autofill', 'f.to_date': 'autofill',
+        withBefore: 'autofill', 'f.rickshaw_id': 'autofill', 'f.from_date': 'autofill', 'f.to_date': 'autofill',
       },
       methods: {
+        hadBefore: function (it) {
+          var from = it.from_date;
+          return (it.entry_ids || []).some(function (id) { var e = D.get('entries', id); return e && e.entry_date < from; });
+        },
         /** The day after this owner's last payment, so the next one continues where the last stopped. */
         nextFrom: function (ownerId) {
           var today = U.today(), last = '';
@@ -91,9 +106,9 @@
         },
         autofill: function () {
           if (this.touched || this.item) return;
-          this.f.amount = this.suggest.net > 0 ? Math.round(this.suggest.net * 100) / 100 : '';
+          this.f.amount = this.suggestTotal > 0 ? Math.round(this.suggestTotal * 100) / 100 : '';
         },
-        useSuggest: function () { this.f.amount = Math.round(this.suggest.net * 100) / 100; this.touched = true; },
+        useSuggest: function () { this.f.amount = Math.round(this.suggestTotal * 100) / 100; this.touched = true; },
         ownerName: function (id) { return B.ownerName(id) || '—'; },
         save: function () {
           var f = this.f, amount = U.numOrNull(f.amount);
@@ -104,9 +119,10 @@
             owner_id: f.owner_id, rickshaw_id: f.rickshaw_id || null, from_date: f.from_date, to_date: f.to_date,
             paid_date: f.paid_date, amount: amount, note: (f.note || '').trim() || null,
             by: it ? it.by : RM.mySide(), confirmed: self, ack_name: self ? user().name : null,
+            entry_ids: this.ids,
           };
           var same = it && ['owner_id', 'rickshaw_id', 'from_date', 'to_date', 'paid_date', 'amount'].every(function (k) { return (it[k] || null) === (row[k] || null); });
-          if (same) { row.confirmed = it.confirmed; row.ack_name = it.ack_name; } // only the note changed
+          if (same) { row.confirmed = it.confirmed; row.ack_name = it.ack_name; row.entry_ids = it.entry_ids; } // only the note changed
           if (it) row.id = it.id;
           D.save('settlements', row);
           RM.toast(this.$t('common.saved'), 'ok');
@@ -149,6 +165,9 @@
         '<template v-if="suggest.days"><b>{{ $m(suggest.net) }}</b> <span class="muted">({{ $n(suggest.days) }} {{ $t(\'reports.days\') }})</span> ' +
         '<button type="button" class="pill-btn" @click="useSuggest">{{ $t(\'settle.useSuggest\') }}</button></template>' +
         '<span v-else class="muted">{{ $t(\'settle.suggestNone\') }}</span></p>' +
+        '<div v-if="editable && beforeList.length" class="before-box"><b>{{ $t(\'settle.beforeLine\') }}</b>' +
+        '<span class="muted">{{ $n(beforeList.length) }} {{ $t(\'settle.beforeCount\') }} · <b class="c-due">{{ $m(beforeNet) }}</b></span>' +
+        '<label class="adj-chk"><input type="checkbox" v-model="withBefore"> {{ $t(\'settle.beforeInclude\') }}</label></div>' +
         '<fld :label="$t(\'entry.note\')"><textarea rows="2" v-model="f.note" :disabled="!editable"></textarea></fld>' +
 
         '<p v-if="editable && !self" class="note"><ic name="info" :size="16"/> {{ $t(\'settle.hintOther\') }}</p>' +
@@ -172,6 +191,11 @@
         range: function () { return RM.periodRange(this.f.period, this.f.from, this.f.to); },
         owners: function () { return D.list('owners').slice().sort(function (a, b) { return U.natural(a.name, b.name); }); },
         ownerKey: function () { return this.staff ? this.f.owner : ''; },
+        /** Entries given on days an earlier payment already covers: they have no tick and wait for the next payment. */
+        late: function () {
+          var self = this, ids = this.staff ? (this.f.owner ? [this.f.owner] : D.list('owners').map(function (o) { return o.id; })) : [RM.myOwnerId()];
+          return ids.filter(Boolean).map(function (id) { var l = B.lateEntries(id); return { id: id, name: self.on(id), n: l.length, v: B.sumNet(l) }; }).filter(function (a) { return a.n; });
+        },
         canWrite: function () { return RM.can('settlements', 'create'); },
         noOwner: function () { return !this.staff && !RM.myOwnerId(); },
 
@@ -293,6 +317,7 @@
         '<div><span>{{ $t(\'settle.waiting\') }}</span><b class="c-due">{{ $m(sums.wait) }}</b></div>' +
         '<div><span>{{ $t(\'settle.unpaid\') }}</span><b class="c-exp">{{ $m(sums.no) }}</b></div></div>' +
         '<p v-if="paidSums.ok || paidSums.wait" class="muted small paid-line">{{ $t(\'settle.tabPayments\') }}: <b>{{ $m(paidSums.ok) }}</b> {{ $t(\'settle.confirmed\') }}<template v-if="paidSums.wait"> · <b>{{ $m(paidSums.wait) }}</b> {{ $t(\'settle.waiting\') }}</template></p>' +
+        '<p v-if="late.length" class="note warn"><ic name="alert" :size="16"/><span>{{ $t(\'settle.lateNote\') }}: <b v-for="(a, i) in late" :key="a.id"><template v-if="i">, </template><template v-if="staff">{{ a.name }}: </template>{{ $n(a.n) }} {{ $t(\'settle.beforeCount\') }} · {{ $m(a.v) }}</b> — {{ $t(\'settle.lateNext\') }}</span></p>' +
         '<p v-if="needMe.length" class="note warn"><ic name="alert" :size="16"/> {{ $t(\'settle.needMe\') }}: {{ $n(needMe.length) }}</p>' +
 
         '<div class="pdf-row"><pdf-btn :build="pdfDoc"/></div>' +

@@ -73,6 +73,7 @@ class SyncSchema
                     'owner_id' => ['uuid'], 'rickshaw_id' => ['uuid'], 'from_date' => ['date'], 'to_date' => ['date'],
                     'paid_date' => ['date'], 'amount' => ['dec'], 'by' => ['enum', self::SIDES],
                     'confirmed' => ['bool'], 'ack_name' => ['str', 100], 'note' => ['text'],
+                    'entry_ids' => ['ids'], // the entries this payment settled
                 ],
                 'required' => ['owner_id', 'from_date', 'to_date', 'paid_date', 'amount', 'by'],
                 'perm' => ['admin' => 'cud', 'manager' => 'cud', 'owner' => 'cud', 'partner' => ''],
@@ -101,6 +102,9 @@ class SyncSchema
         if ($v === null || $v === '') {
             return [true, null];
         }
+        if ($type === 'ids' && is_array($v)) {
+            $v = json_encode($v);
+        }
         if (! is_scalar($v)) {
             return [false, null];
         }
@@ -115,6 +119,19 @@ class SyncSchema
                     return [false, null];
                 }
                 return [true, max(0, min(99999999.99, round((float) $v, 2)))];
+            case 'ids':
+                $list = is_array($v) ? $v : json_decode((string) $v, true);
+                if (! is_array($list) || count($list) > 6000) {
+                    return [false, null];
+                }
+                $out = [];
+                foreach ($list as $id) {
+                    if (! is_string($id) || ! preg_match('/^[0-9a-fA-F-]{36}$/', $id)) {
+                        return [false, null];
+                    }
+                    $out[strtolower($id)] = true;
+                }
+                return [true, json_encode(array_keys($out))];
             case 'date':
                 if (! preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', (string) $v, $m) || ! checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
                     return [false, null];
@@ -145,6 +162,7 @@ class SyncSchema
             if ($v !== null) {
                 $v = match ($def[0]) {
                     'dec' => (float) $v,
+                    'ids' => json_decode((string) $v, true) ?: [],
                     'bool' => (bool) $v,
                     default => (string) $v,
                 };
